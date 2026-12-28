@@ -13,6 +13,8 @@ export interface CardOptions {
   readonly idPrefix: string;
   /** Adds a close button when given. */
   readonly onClose?: () => void;
+  /** Whether the "Chi tiết" disclosure is open. The screen keeps the state, so a redraw does not close it. */
+  readonly details: { open: boolean };
 }
 
 export function propertyCard(
@@ -45,12 +47,24 @@ export function propertyCard(
       }),
     );
   }
+  // The card in view: the owned count, the price and the rent ladder. Everything else (build costs, mortgage, redeem,
+  // owner, notes) is behind "Chi tiết", closed by default, so the card stays short beside the buttons.
+  const price = info.rows.find((row) => row.label === t('tilePriceLabel'));
+  const rest = info.rows.filter((row) => row !== price);
   return el(
     'section',
     { className: 'nameplate', attrs: { 'aria-labelledby': titleId, 'data-space': index } },
     el('header', { className: 'nameplate-head' }, ...head),
-    info.group
-      ? el('p', { className: 'group-line' }, el('span', { text: format(t('tileGroupOwned'), { owned: info.group.owned, total: info.group.total }) }), info.group.owners ? el('span', { className: 'group-owners', text: ` · ${info.group.owners}` }) : null)
+    info.group || price
+      ? el(
+          'p',
+          { className: 'group-line' },
+          info.group
+            ? el('span', { text: format(t('tileGroupOwned'), { owned: info.group.owned, total: info.group.total }) })
+            : null,
+          info.group?.owners ? el('span', { className: 'group-owners', text: ` · ${info.group.owners}` }) : null,
+          price ? el('span', { className: 'price' }, el('span', { text: price.label }), el('b', { className: 'num', text: price.value })) : null,
+        )
       : null,
     info.rents.length > 0
       ? el(
@@ -66,11 +80,26 @@ export function propertyCard(
           ),
         )
       : null,
-    el(
-      'dl',
-      { className: 'facts' },
-      ...info.rows.map((row) => el('div', { className: 'fact' }, el('dt', { text: row.label }), row.value ? el('dd', { className: 'num', text: row.value }) : null)),
-    ),
-    ...info.notes.map((note) => el('p', { className: 'hint', text: note })),
+    rest.length > 0 || info.notes.length > 0
+      ? el(
+          'details',
+          {
+            className: 'card-more',
+            attrs: { open: options.details.open, 'data-focus-key': `${options.idPrefix}-details` },
+            on: {
+              toggle: (event) => {
+                options.details.open = (event.target as HTMLDetailsElement).open;
+              },
+            },
+          },
+          el('summary', { text: t('tileDetails') }),
+          el(
+            'dl',
+            { className: 'facts' },
+            ...rest.map((row) => el('div', { className: 'fact' }, el('dt', { text: row.label }), row.value ? el('dd', { className: 'num', text: row.value }) : null)),
+          ),
+          ...info.notes.map((note) => el('p', { className: 'hint', text: note })),
+        )
+      : null,
   );
 }

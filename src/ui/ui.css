@@ -297,28 +297,102 @@ fieldset legend {
   flex-direction: column;
   min-height: 0;
   flex: 1 1 auto;
+  overflow: hidden;
 }
 
-.panel-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 14px 16px 12px;
+/* The panel is a column of fixed parts: the header, the seats, the turn line, the feed and the action dock. Only the feed
+   gives up height when the column is short (its list scrolls), so no part is ever covered by another. */
+.panel-part {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 16px;
+}
+
+.panel-head {
+  padding-top: 12px;
+}
+
+.panel-seats {
+  padding-top: 8px;
+}
+
+.panel-turn {
+  padding-top: 8px;
 }
 
 .action-dock {
   flex: 0 0 auto;
-  padding: 12px 16px calc(12px + var(--safe-bottom));
+  padding: 10px 16px calc(10px + var(--safe-bottom));
   border-top: 1px solid var(--hairline);
   background: var(--paper);
 }
 
 .game-head {
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--hairline);
+}
+
+.game-head .round-line {
+  min-width: 0;
+}
+
+.game-head .tet-note {
+  grid-column: 1 / -1;
+}
+
+.game-head .app-name,
+.game-head .round {
+  white-space: nowrap;
+}
+
+.game-head .round {
+  font-size: 15px;
+}
+
+/* Settings: one button; its menu opens over the seats (absolute, so the other parts do not move). */
+.settings {
+  position: relative;
+  justify-self: end;
+}
+
+.settings-btn {
+  display: inline-block;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-btn::-webkit-details-marker {
+  display: none;
+}
+
+.settings[open] > .settings-btn {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.settings-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: min(330px, calc(100vw - 32px));
+  padding: 10px;
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+}
+
+.settings-menu .head-controls {
+  gap: 8px;
 }
 
 .round-line {
@@ -384,32 +458,6 @@ fieldset legend {
   border: 1.5px solid var(--ink);
 }
 
-/* The panel's scrollbar is always visible, so the cut-off rows read as scrollable. */
-.panel-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--ink-soft) transparent;
-}
-
-/* Shown while rows lie below the fold; sticks to the foot of the panel and scrolls it on. */
-.more-below {
-  position: sticky;
-  bottom: 6px;
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border: 1.5px solid var(--ink);
-  background: var(--paper);
-  color: var(--ink);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.more-below[hidden] {
-  display: none;
-}
-
 .lang-btn[aria-pressed='true'] {
   background: var(--ink);
   color: var(--paper);
@@ -418,7 +466,6 @@ fieldset legend {
 .seats {
   display: grid;
   gap: 10px;
-  margin-top: 12px;
 }
 
 .seat {
@@ -561,14 +608,16 @@ fieldset legend {
 }
 
 .lookup-wrap {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hairline);
+  margin-top: 4px;
 }
 
-/* The lookup is always open on a wide screen: its summary is for phones only. */
+/* The lookup: a disclosure, closed by default on a wide screen (keyboard users open it with Enter). */
 .lookup-wrap > summary {
-  display: none;
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .lookup-wrap > .lookup {
@@ -583,20 +632,19 @@ fieldset legend {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 6px;
 }
 
 .seat {
   min-width: 0;
-  padding: 8px 10px;
+  padding: 5px 8px;
   border: 1px solid var(--hairline);
   border-radius: 4px;
 }
 
 .seat[data-current='true'] {
   margin: 0;
-  padding: 8px 10px;
+  padding: 5px 8px;
   border: 2px solid var(--ink);
   background: rgba(34, 48, 74, 0.06);
 }
@@ -609,10 +657,14 @@ fieldset legend {
 .seat-head {
   gap: 2px 6px;
 }
+.seat-head .turn-tag {
+  padding: 0 6px;
+  font-size: 12px;
+}
 
 .seat-line {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 0 8px;
@@ -621,6 +673,7 @@ fieldset legend {
 
 .seat-line .seat-token {
   margin: 0;
+  white-space: nowrap;
 }
 
 .seat-line .cash {
@@ -631,7 +684,7 @@ fieldset legend {
 }
 
 .seat-line .cash b {
-  font-size: 1.05rem;
+  font-size: 1rem;
 }
 
 .seat-line .cash .cash-note {
@@ -649,7 +702,7 @@ fieldset legend {
 }
 
 .seat-more summary {
-  min-height: 28px;
+  min-height: 24px;
   display: flex;
   align-items: center;
   font-size: 14px;
@@ -678,7 +731,7 @@ fieldset legend {
   }
 
   .seat {
-    padding: 4px 6px;
+    padding: 3px 5px;
   }
 
   .seat-more summary {
@@ -765,91 +818,75 @@ fieldset legend {
   }
 
   .game-head {
-    gap: 4px;
-    padding-bottom: 4px;
+    gap: 2px 6px;
+    padding-bottom: 6px;
+  }
+  .settings-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 14px;
+  }
+  .panel-part {
+    padding: 0 14px;
+  }
+  .panel-head {
+    padding-top: 6px;
+  }
+  .panel-seats {
+    padding-top: 4px;
+  }
+  .panel-turn {
+    padding-top: 6px;
   }
 
-  .panel-scroll {
-    padding: 8px 14px 4px;
-  }
-
-  .seats {
-    margin-top: 6px;
-  }
-
-  .business {
-    flex-wrap: nowrap;
-    gap: 4px;
-  }
 
   .business .btn {
-    min-height: 40px;
+    min-height: 36px;
     padding: 6px 6px;
     font-size: 14px;
     white-space: nowrap;
   }
 
   /* On a phone the last dice sit on the turn line's row, so the action stays in view. */
-  .actions .turn-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 10px;
-    margin-bottom: 6px;
-  }
-
-  .actions .turn-banner .status {
-    font-size: 15px;
-  }
-
-  .dice-line {
-    gap: 4px;
-  }
-
-  .dice-label {
-    display: none;
-  }
-
-  .die {
-    width: 24px;
-    height: 24px;
-    border-radius: 5px;
-    font-size: 13px;
-  }
 }
 
 /* ---------- the action bar ---------- */
-
-.actions .status {
-  margin: 0 0 8px;
-  font-weight: 600;
-}
 
 .action-row,
 .business {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .business {
-  margin-top: 8px;
-  padding-top: 8px;
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 2px;
+  padding-top: 6px;
   border-top: 1px dashed var(--hairline);
+}
+.business .btn {
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 /* The turn line: whose turn it is and what the game waits for, in that player's colour (a bar on its left). */
 .turn-banner {
   display: grid;
-  gap: 6px;
-  margin: 0 0 10px;
-  padding: 6px 0 8px 12px;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 0 4px 12px;
   border-left: 6px solid var(--seat, var(--ink));
 }
 
 .turn-banner .status {
   margin: 0;
   font-size: 1.05rem;
+  line-height: 1.3;
   font-weight: 700;
   color: var(--ink);
 }
@@ -871,12 +908,13 @@ fieldset legend {
 .die {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   border: 1.5px solid var(--ink);
-  border-radius: 6px;
+  border-radius: 7px;
   background: #fffdf6;
   color: var(--ink);
+  font-size: 1.2rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -915,35 +953,60 @@ fieldset legend {
 
 /* The feed: a disclosure above the action bar, newest line first. Its list scrolls by itself. */
 .feed {
-  flex: 0 1 auto;
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   padding: 0 16px;
   border-top: 1px solid var(--hairline);
   background: var(--paper);
+  overflow: hidden;
+}
+
+.feed[data-open='false'] {
+  flex: 0 0 auto;
 }
 
 .feed-title {
-  min-height: 44px;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
+  width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  background: none;
+  color: var(--ink);
+  font: inherit;
   font-weight: 700;
+  text-align: left;
   cursor: pointer;
 }
 
-.feed[open] > .feed-title {
-  border-bottom: 1px solid var(--hairline);
+.feed[data-open='false'] > .feed-title {
+  border-bottom: 0;
 }
 
+
+
 .feed-list {
+  flex: 1 1 0;
+  min-height: 0;
   display: grid;
+  align-content: start;
   gap: 2px;
-  max-height: 22dvh;
   margin: 0;
-  padding: 6px 0 8px;
+  padding: 4px 0 6px;
   overflow: auto;
   list-style: none;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+
+.feed-list[hidden] {
+  display: none;
 }
 
 .feed-line {
@@ -951,9 +1014,9 @@ fieldset legend {
   grid-template-columns: 12px 1fr;
   gap: 8px;
   align-items: start;
-  padding: 3px 0;
+  padding: 2px 0;
   font-size: 14px;
-  line-height: 1.35;
+  line-height: 1.3;
 }
 
 .feed-line:first-child {
@@ -979,8 +1042,8 @@ fieldset legend {
   position: static;
   width: auto;
   max-height: none;
-  margin: 0 0 10px;
-  padding: 0 0 10px;
+  margin: 0 0 6px;
+  padding: 0 0 6px;
   border: 0;
   border-bottom: 1px dashed var(--hairline);
   border-radius: 0;
@@ -1000,9 +1063,22 @@ fieldset legend {
 }
 
 .group-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 10px;
   margin: 6px 0 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+.price {
+  white-space: nowrap;
+}
+
+.price b {
+  margin-left: 6px;
 }
 
 .group-owners {
@@ -1011,8 +1087,8 @@ fieldset legend {
 }
 
 .rent-levels {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
   margin: 8px 0 0;
   padding: 0;
@@ -1022,19 +1098,19 @@ fieldset legend {
 .rent-level {
   display: grid;
   gap: 0;
-  min-width: 92px;
-  flex: 1 1 92px;
-  padding: 4px 8px;
+  min-width: 0;
+  padding: 3px 5px;
   border: 1px solid var(--hairline);
   border-radius: 3px;
-  font-size: 13px;
-  line-height: 1.25;
+  font-size: 12px;
+  line-height: 1.2;
   color: var(--ink-soft);
 }
 
 .rent-level b {
   color: var(--ink);
-  font-size: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .rent-level[data-current='true'] {
@@ -1042,6 +1118,44 @@ fieldset legend {
   background: rgba(34, 48, 74, 0.08);
   color: var(--ink);
   font-weight: 700;
+}
+
+.card-more {
+  margin-top: 4px;
+  border-top: 1px dashed var(--hairline);
+}
+
+.card-more > summary {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The latest feed line, for a moment over the top of the board (wide screens; the feed is the live region). */
+.feed-toast {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  right: calc(var(--panel-width) + 16px);
+  z-index: 12;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+
+.feed-toast[hidden] {
+  display: none;
 }
 
 /* ---------- the name panel over the board ---------- */
@@ -1225,7 +1339,7 @@ dialog.dialog::backdrop {
 @media (max-width: 720px), (max-aspect-ratio: 4 / 5) {
   body {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 38dvh minmax(0, 1fr);
+    grid-template-rows: 26dvh minmax(0, 1fr);
   }
 
   #stage {
@@ -1251,14 +1365,49 @@ dialog.dialog::backdrop {
     display: none;
   }
 
-  .panel-scroll {
-    padding: 12px 14px 8px;
-  }
-
   .action-dock {
-    padding-left: calc(14px + 0px);
-    padding-right: calc(14px + var(--safe-right));
+    padding: 6px calc(14px + var(--safe-right)) calc(6px + var(--safe-bottom)) 14px;
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+  }
+  .actions {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .actions .nameplate {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .actions .action-row {
+    flex: 0 0 auto;
+  }
+  .actions .nameplate {
+    margin: 0 0 6px;
+    padding: 0 0 6px;
+  }
+  .actions .nameplate-title {
+    font-size: 1.05rem;
+  }
+  .kicker {
+    font-size: 12px;
+  }
+  .group-line {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .card-more {
+    margin-top: 4px;
+  }
+  .card-more > summary {
+    min-height: 28px;
+    font-size: 13px;
+  }
+  .turn-banner .status {
+    font-size: 14px;
   }
 
   .nameplate {
@@ -1271,6 +1420,154 @@ dialog.dialog::backdrop {
 
   .row-list {
     max-height: 40dvh;
+  }
+  /* The rules below must come after the desktop rules for the same parts, so they are kept in this block. */
+  .business {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .turn-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    padding: 2px 0 2px 10px;
+  }
+  .turn-banner .status {
+    font-size: 15px;
+  }
+  .dice-line {
+    gap: 4px;
+  }
+  .dice-label {
+    display: none;
+  }
+  .die {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    font-size: 13px;
+  }
+  /* The feed shows its latest two lines; a tap on its title opens the whole list above it (app.ts). */
+  .feed {
+    position: relative;
+    flex: 0 0 auto;
+    padding: 0 14px;
+    overflow: visible;
+  }
+  .feed-title {
+    min-height: 28px;
+  }
+  .feed-list {
+    flex: none;
+    max-height: 3.4rem;
+    padding: 2px 0;
+    overflow: hidden;
+  }
+  /* Each of the two latest lines is one line of text here; the expanded list shows whole sentences. */
+  .feed-line {
+    grid-template-columns: 10px minmax(0, 1fr);
+  }
+  .feed-line > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .feed.expanded .feed-line > span {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  .feed.expanded .feed-list {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    z-index: 15;
+    max-height: 50dvh;
+    overflow: auto;
+    padding: 6px 14px;
+    border-top: 1px solid var(--hairline);
+    background: var(--paper);
+    box-shadow: 0 -6px 18px rgba(34, 48, 74, 0.18);
+  }
+  .feed-toast {
+    display: none;
+  }
+  /* Seats: one row of four, each with its name, cash and property count; the token is not shown here. */
+  .seat-line .seat-token {
+    display: none;
+  }
+  .seat-head h3 {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    line-height: 1.15;
+  }
+  .seat-line .cash b {
+    font-size: 0.9rem;
+  }
+  .seat-more summary {
+    min-height: 20px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  /* A seat's properties and cards open as a sheet under the seat strip, over the turn line and the feed: the rows below
+     keep their place, so the action buttons stay on the screen. */
+  .panel-seats {
+    position: relative;
+  }
+  .seat-more[open] > .seat-more-body {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    z-index: 16;
+    max-height: 50dvh;
+    overflow: auto;
+    padding: 8px 14px 10px;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--ink);
+    background: var(--paper);
+    box-shadow: 0 6px 18px rgba(34, 48, 74, 0.18);
+  }
+  .seat {
+    padding: 3px 5px;
+  }
+  /* The header keeps its title, round and settings on one line. */
+  .game-head .round-line {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .game-head .round {
+    font-size: 15px;
+  }
+  .game-head .app-name {
+    font-size: 1.1rem;
+  }
+  /* Smaller decision card on a phone: the rent ladder labels stay within their cells. */
+  .rent-level {
+    padding: 2px 3px;
+    font-size: 11px;
+  }
+  .rent-level b {
+    font-size: 12px;
+  }
+  .rent-levels {
+    margin-top: 4px;
+  }
+  .card-more > summary {
+    min-height: 22px;
+  }
+  .business {
+    margin-top: 0;
+    padding-top: 4px;
+  }
+  .game-head {
+    padding-bottom: 4px;
+  }
+  .panel-head {
+    padding-top: 4px;
   }
 }
 

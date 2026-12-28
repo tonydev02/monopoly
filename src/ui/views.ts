@@ -53,6 +53,10 @@ export interface Ctx {
   readonly pace: Pace;
   /** The seats whose list of properties and cards is open. The screen keeps it across redraws. */
   readonly seatsOpen: Set<PlayerId>;
+  /** Whether the settings disclosure (language, sound, bot speed) is open. The screen keeps it across redraws. */
+  readonly settings: { open: boolean };
+  /** Whether a property card's "Chi tiết" disclosure is open. Shared by the cards on screen, kept across redraws. */
+  readonly cardDetails: { open: boolean };
 }
 
 // ---------- small builders ----------

@@ -12,8 +12,9 @@ import { defaultForm, menuScreen, type GameStart, type MenuForm, type ResumeOffe
 import { readSave, writeSave, type SavedGame } from './save.ts';
 import { Sound } from './sound.ts';
 import { Pace } from './pace.ts';
-import { actionBar, feedRegion, header, lookup, renderFeed, seats } from './panel.ts';
+import { actionBar, feedRegion, header, lookup, renderFeed, seats, turnBanner } from './panel.ts';
 import { propertyCard } from './nameplate.ts';
+import { lineText } from './feed.ts';
 import { Session, type BoardSink, type Notice, type SeatSetup } from './session.ts';
 import { playerName } from './describe.ts';
 import {
@@ -96,6 +97,10 @@ export function mountApp(options: AppOptions): App {
   sound.onChange(() => (session ? render() : renderMenu()));
   let drafts: Drafts = emptyDrafts();
   let seatsOpen = new Set<PlayerId>();
+  // The settings disclosure (language, sound, bot speed) stays open across redraws, as the seat lists do.
+  const settings = { open: false };
+  // The "Chi tiết" disclosure of a property card, kept across redraws like the settings.
+  const cardDetails = { open: false };
   let manual: ManualKind | null = null;
   let handedOffVersion = -1;
   let dismissedKey: string | null = null;
@@ -116,25 +121,34 @@ export function mountApp(options: AppOptions): App {
     return key;
   };
 
-  // The game screen keeps two regions; a redraw replaces what is inside them, so the scroll position of the panel stays.
-  const scrollNode = el('div', { className: 'panel-scroll' });
-  // On a short screen the panel's last rows are below the fold; a button at its foot says so and scrolls on.
-  const scrollMore = () => {
-    const more = scrollNode.querySelector<HTMLElement>('.more-below');
-    if (more) more.hidden = scrollNode.scrollHeight - scrollNode.clientHeight - scrollNode.scrollTop <= 4;
-  };
-  scrollNode.addEventListener('scroll', scrollMore, { passive: true });
-  new ResizeObserver(scrollMore).observe(scrollNode);
-  // The feed is its own region, so a redraw after every step leaves its list where the person scrolled it.
-  // Open on a wide screen; on a phone it opens with one tap, so the board and the turn line keep the room.
-  const feed = feedRegion(!window.matchMedia('(max-width: 720px), (max-aspect-ratio: 4 / 5)').matches);
+  // The side panel is a column of fixed parts, top to bottom: the header, the seats, the turn line, the feed and the action
+  // dock. Nothing scrolls under another part: only the feed gives up height when the column is short, and its list scrolls.
+  // A redraw replaces what is inside each part; the feed and the dock keep their own nodes, so their state survives it.
+  const phoneScreen = () => window.matchMedia('(max-width: 720px), (max-aspect-ratio: 4 / 5)').matches;
+  const headNode = el('div', { className: 'panel-part panel-head' });
+  const seatsNode = el('div', { className: 'panel-part panel-seats' });
+  const turnNode = el('div', { className: 'panel-part panel-turn' });
+  // Open at start on both sizes. On a phone its latest two lines always show, and a tap on its title opens the whole list.
+  const feed = feedRegion(true, phoneScreen);
   const dockNode = el('div', { className: 'action-dock' });
-  const gameScreen = el('div', { className: 'game-screen' }, scrollNode, feed.root, dockNode);
+  const gameScreen = el('div', { className: 'game-screen' }, headNode, seatsNode, turnNode, feed.root, dockNode);
+  // A short line over the top of the board for a moment, so the eye stays on the board during bot turns. The feed is the
+  // live region; this one is hidden from assistive technology so the same sentence is not read twice.
+  const toastNode = el('p', { className: 'feed-toast', attrs: { 'aria-hidden': true, hidden: true } });
+  document.body.append(toastNode);
+  let toastTimer: number | undefined;
+  let lastFeedTotal: number | null = null;
+  const showToast = (text: string) => {
+    toastNode.textContent = text;
+    toastNode.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastNode.hidden = true;
+    }, 2500);
+  };
   // Built once: a redraw after every bot step must not close the dropdown or drop the choice in it.
   // Rebuilt when the language changes (see onLocaleChange): its labels are text from the string table.
-  // Open on a wide screen; closed on a phone, where it is one tap away (see panel.ts).
-  const wideScreen = () => !window.matchMedia('(max-width: 720px), (max-aspect-ratio: 4 / 5)').matches;
-  let lookupNode = lookup(GAME_DATA, (space) => showSpace(space), wideScreen());
+  let lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
   const overlay = el('div', { className: 'board-overlay' });
   document.body.append(overlay);
 
@@ -190,6 +204,8 @@ export function mountApp(options: AppOptions): App {
       sound,
       pace,
       seatsOpen,
+      settings,
+      cardDetails,
     };
   }
 
@@ -259,6 +275,7 @@ export function mountApp(options: AppOptions): App {
     }
     const node = propertyCard(GAME_DATA, ctx.state, nameplateSpace, (seat) => seatLabel(seat), {
       idPrefix: 'nameplate',
+      details: ctx.cardDetails,
       onClose: () => {
         nameplateSpace = null;
         render();
@@ -271,13 +288,22 @@ export function mountApp(options: AppOptions): App {
   function render(): void {
     if (!session || document.body.dataset['screen'] !== 'game') return;
     const ctx = contextFor(session);
-    keepFocus([scrollNode, feed.root, dockNode, overlay], () => {
-      fill(scrollNode, header(ctx), seats(ctx), lookupNode, moreButton());
+    keepFocus([headNode, seatsNode, feed.root, dockNode, overlay], () => {
+      fill(headNode, header(ctx));
+      fill(seatsNode, seats(ctx), lookupNode);
+      fill(turnNode, turnBanner(ctx));
       renderFeed(feed, ctx);
       fill(dockNode, actionBar(ctx));
       renderNameplate(ctx);
     });
-    scrollMore();
+    // A line that is new since the last redraw goes over the board for a moment. The first redraw of a game (or of a
+    // restored game) only records the count, so a loaded game does not flash its history.
+    const total = session.feedTotal;
+    if (lastFeedTotal !== null && total > lastFeedTotal) {
+      const latest = session.feed.at(-1);
+      if (latest) showToast(lineText(GAME_DATA, latest, seatLabel));
+    }
+    lastFeedTotal = total;
     syncDialog(ctx);
   }
 
@@ -293,15 +319,6 @@ export function mountApp(options: AppOptions): App {
     if (!inside) return;
     const same = key ? regions.map((region) => region.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]:not([disabled])`)).find((node) => node) : undefined;
     (same ?? dockNode.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
-  }
-
-  function moreButton(): HTMLElement {
-    return el('button', {
-      className: 'more-below',
-      text: t('moreBelow'),
-      attrs: { type: 'button', hidden: true, 'data-focus-key': 'more' },
-      on: { click: () => scrollNode.scrollBy({ top: scrollNode.clientHeight * 0.8 }) },
-    });
   }
 
   function showSpace(space: number): void {
@@ -372,6 +389,9 @@ export function mountApp(options: AppOptions): App {
     session = current;
     drafts = emptyDrafts();
     seatsOpen = new Set<PlayerId>();
+    // A new or restored game records its own count on its first redraw; a toast from the last game is put away.
+    lastFeedTotal = null;
+    toastNode.hidden = true;
     manual = null;
     handedOffVersion = -1;
     dismissedKey = null;
@@ -420,7 +440,7 @@ export function mountApp(options: AppOptions): App {
     document.documentElement.lang = locale();
     document.title = t('appName');
     canvas.setAttribute('aria-label', t('boardLabel'));
-    lookupNode = lookup(GAME_DATA, (space) => showSpace(space), wideScreen());
+    lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
     board?.repaint();
     if (session) render();
     else renderMenu();

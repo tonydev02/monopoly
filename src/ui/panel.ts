@@ -73,6 +73,10 @@ export function paceSwitch(pace: Pace): HTMLElement {
   return el('div', { className: 'lang-switch pace-switch', attrs: { role: 'group', 'aria-label': t('paceLabel') } }, ...PACE_KINDS.map(option));
 }
 
+/**
+ * The one slim header row: title, round and month, and the settings button. Language, sound and bot speed sit behind
+ * the button, so they take no room from the seats, the turn line and the feed.
+ */
 export function header(ctx: Ctx): HTMLElement {
   // The rules count one round past the cap when the game ends; the screen shows the last round played.
   const round = Math.min(ctx.state.round, ctx.data.roundCap);
@@ -87,8 +91,26 @@ export function header(ctx: Ctx): HTMLElement {
       el('span', { className: 'round', text: `${t('panelRound', { round })} · ${t('panelMonth', { month: monthOf(round) })}` }),
       tet ? el('span', { className: 'tet-badge', text: t('panelTet') }) : null,
     ),
-    el('div', { className: 'head-controls' }, languageSwitch(), soundSwitch(ctx.sound), paceSwitch(ctx.pace)),
+    settingsMenu(ctx),
     tet ? el('p', { className: 'tet-note', text: t('panelTetNote') }) : null,
+  );
+}
+
+/** The settings disclosure: one button, and under it the language, sound and bot-speed switches. Its open state is the screen's. */
+function settingsMenu(ctx: Ctx): HTMLElement {
+  return el(
+    'details',
+    {
+      className: 'settings',
+      attrs: { open: ctx.settings.open, 'data-focus-key': 'settings' },
+      on: {
+        toggle: (event) => {
+          ctx.settings.open = (event.target as HTMLDetailsElement).open;
+        },
+      },
+    },
+    el('summary', { className: 'settings-btn', text: t('settingsButton') }),
+    el('div', { className: 'settings-menu' }, el('div', { className: 'head-controls' }, languageSwitch(), soundSwitch(ctx.sound), paceSwitch(ctx.pace))),
   );
 }
 
@@ -131,12 +153,17 @@ function seatCard(ctx: Ctx, seat: PlayerId): HTMLElement {
       },
     },
     el('summary', { text: format(t('panelPropertyCount'), { n: owned }), attrs: { title: t('panelMore') } }),
-    el('h4', { className: 'sub', text: t('panelProperties') }),
-    cityRows.length > 0 || others.length > 0
-      ? el('ul', { className: 'cities' }, ...cityRows, others.length > 0 ? el('li', { className: 'city' }, el('span', { className: 'city-streets', text: others.join(', ') })) : null)
-      : el('p', { className: 'muted', text: t('panelNoProperties') }),
-    el('h4', { className: 'sub', text: t('panelCards') }),
-    cards.length > 0 ? el('p', { className: 'cards', text: cards.join(', ') }) : el('p', { className: 'muted', text: t('panelNoCards') }),
+    // The body is one node, so a phone can show it as a sheet over the panel (ui.css) instead of pushing the rows below.
+    el(
+      'div',
+      { className: 'seat-more-body' },
+      el('h4', { className: 'sub', text: t('panelProperties') }),
+      cityRows.length > 0 || others.length > 0
+        ? el('ul', { className: 'cities' }, ...cityRows, others.length > 0 ? el('li', { className: 'city' }, el('span', { className: 'city-streets', text: others.join(', ') })) : null)
+        : el('p', { className: 'muted', text: t('panelNoProperties') }),
+      el('h4', { className: 'sub', text: t('panelCards') }),
+      cards.length > 0 ? el('p', { className: 'cards', text: cards.join(', ') }) : el('p', { className: 'muted', text: t('panelNoCards') }),
+    ),
   );
 
   return el(
@@ -200,10 +227,10 @@ export function seats(ctx: Ctx): HTMLElement {
 }
 
 /**
- * A lookup for keyboard and touch users: pick a space to read its card. Open on a wide screen; on a phone it is one tap
- * away (the summary shows only there, see ui.css), so the seats and the turn line keep the room.
+ * A lookup for keyboard users: pick a space to read its card. A disclosure, closed by default so the seats, the turn line
+ * and the feed keep the room; on a phone it is not shown (a tap on the board opens the same card, see ui.css).
  */
-export function lookup(data: GameData, onPick: (space: number) => void, open: boolean): HTMLElement {
+export function lookup(data: GameData, onPick: (space: number) => void): HTMLElement {
   const select = el(
     'select',
     { attrs: { id: 'space-lookup', 'data-focus-key': 'lookup-select' } },
@@ -223,7 +250,7 @@ export function lookup(data: GameData, onPick: (space: number) => void, open: bo
       },
     }),
   );
-  return el('details', { className: 'lookup-wrap', attrs: { open } }, el('summary', { text: t('panelLookup') }), form);
+  return el('details', { className: 'lookup-wrap' }, el('summary', { text: t('panelLookup') }), form);
 }
 
 /** The controls for the step in play. A person's controls are live only when the rules accept them. */
@@ -261,11 +288,10 @@ export function actionBar(ctx: Ctx): HTMLElement {
 
   // A buy decision shows the property's card here, beside its two buttons: the board is not covered for it.
   const buying = !state.result && decider.role === 'turn' && stage.kind === 'buy' && !ctx.session.isBot(decider.player);
-  const card = buying ? propertyCard(ctx.data, state, stage.space, (seat) => ctx.seatLabel(seat), { idPrefix: 'buy-card' }) : null;
+  const card = buying ? propertyCard(ctx.data, state, stage.space, (seat) => ctx.seatLabel(seat), { idPrefix: 'buy-card', details: ctx.cardDetails }) : null;
   return el(
     'section',
     { className: 'actions', attrs: { 'aria-label': t('actionsLabel') } },
-    turnBanner(ctx),
     card,
     el('div', { className: 'action-row' }, ...buttons),
   );
@@ -323,7 +349,7 @@ function turnWhat(ctx: Ctx): string {
 }
 
 /**
- * The turn line at the top of the action bar: whose turn it is and what the game waits for, in that player's colour,
+ * The turn line, under the seats and above the feed: whose turn it is and what the game waits for, in that player's colour,
  * with the last dice as two faces and their total. It is the one status line of the screen (role="status").
  */
 export function turnBanner(ctx: Ctx): HTMLElement {
@@ -347,17 +373,32 @@ export function turnBanner(ctx: Ctx): HTMLElement {
   );
 }
 
-/** The feed region: a disclosure with its own list, so the list keeps its scroll position across redraws. */
+/**
+ * The feed region: its title is a button that opens and closes the list. The list is a flex child of the region, so it
+ * can give up height when the panel is short; a disclosure element cannot. The list keeps its scroll position across
+ * redraws, because the region is built once. On a phone the list is always shown (its latest lines), and a tap on the
+ * title opens the whole list above the title: the region gets `expanded` (see ui.css).
+ */
 export interface FeedRegion {
-  readonly root: HTMLDetailsElement;
-  readonly summary: HTMLElement;
+  readonly root: HTMLElement;
+  readonly summary: HTMLButtonElement;
   readonly list: HTMLElement;
 }
 
-export function feedRegion(open: boolean): FeedRegion {
-  const summary = el('summary', { className: 'feed-title' });
-  const list = el('ol', { className: 'feed-list', attrs: { 'aria-live': 'polite' } });
-  const root = el('details', { className: 'feed', attrs: { open, 'data-focus-key': 'feed' } }, summary, list);
+export function feedRegion(open: boolean, phone: () => boolean): FeedRegion {
+  const summary = el('button', { className: 'feed-title', attrs: { type: 'button', 'aria-expanded': open, 'data-focus-key': 'feed' } });
+  const list = el('ol', { className: 'feed-list', attrs: { 'aria-live': 'polite', hidden: !open } });
+  const root = el('section', { className: 'feed', attrs: { 'data-open': open } }, summary, list);
+  summary.addEventListener('click', () => {
+    if (phone()) {
+      root.classList.toggle('expanded');
+      return;
+    }
+    const showNow = list.hidden;
+    list.hidden = !showNow;
+    root.dataset['open'] = String(showNow);
+    summary.setAttribute('aria-expanded', String(showNow));
+  });
   return { root, summary, list };
 }
 
