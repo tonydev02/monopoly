@@ -16,6 +16,8 @@ export interface DialogSpec {
   readonly content: () => Child[];
 }
 
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export class DialogHost {
   private readonly dialog: HTMLDialogElement;
   private readonly titleNode: HTMLElement;
@@ -39,10 +41,13 @@ export class DialogHost {
     });
     this.dialog = el(
       'dialog',
-      { className: 'dialog', attrs: { 'aria-labelledby': 'dialog-title' } },
+      { className: 'dialog', attrs: { 'aria-labelledby': 'dialog-title', tabindex: -1 } },
       el('header', { className: 'dialog-head' }, this.titleNode, this.closeButton),
       this.bodyNode,
     );
+    // A modal dialog makes the page inert, but Chromium does not wrap Tab inside it: from the last control focus would fall
+    // to the document body. The focus wraps here, so it never leaves the dialog while it is open.
+    this.dialog.addEventListener('keydown', (event) => this.trapTab(event));
     this.dialog.addEventListener('cancel', (event) => {
       if (this.spec && !this.spec.dismissible) event.preventDefault();
     });
@@ -69,8 +74,7 @@ export class DialogHost {
     this.closeButton.hidden = !spec.dismissible;
     fill(this.bodyNode, ...spec.content());
     this.dialog.showModal();
-    const first = this.bodyNode.querySelector<HTMLElement>('button:not([disabled]), input, select');
-    (first ?? this.closeButton).focus();
+    this.focusFirst();
   }
 
   /** Closes the dialog from the code. The owner is not told: it asked for the close. */
@@ -80,17 +84,45 @@ export class DialogHost {
     this.dialog.close();
   }
 
+  /** Swaps the content of the open dialog. Focus goes to the control with the same key, or to the first control when that one is gone. */
   private swap(spec: DialogSpec): void {
+    const newKind = spec.kind ?? spec.key;
+    const kindChanged = this.dialog.dataset['dialog'] !== newKind;
     this.spec = spec;
-    this.dialog.dataset['dialog'] = spec.kind ?? spec.key;
+    this.dialog.dataset['dialog'] = newKind;
     this.titleNode.textContent = spec.title;
     this.closeButton.hidden = !spec.dismissible;
     const focused = document.activeElement;
     const focusKey = focused instanceof HTMLElement && this.bodyNode.contains(focused) ? focused.dataset['focusKey'] : undefined;
     fill(this.bodyNode, ...spec.content());
-    if (focusKey) {
-      const match = this.bodyNode.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]:not([disabled])`);
-      match?.focus();
+    const match = focusKey ? this.bodyNode.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]:not([disabled])`) : null;
+    if (match && !kindChanged) match.focus();
+    else if (kindChanged || !this.dialog.contains(document.activeElement)) this.focusFirst();
+  }
+
+  /** Puts the focus on the first control of the content, the close button, or the dialog itself. */
+  private focusFirst(): void {
+    const first = this.bodyNode.querySelector<HTMLElement>('button:not([disabled]), input, select');
+    (first ?? (this.closeButton.hidden ? this.dialog : this.closeButton)).focus();
+  }
+
+  private trapTab(event: KeyboardEvent): void {
+    if (event.key !== 'Tab') return;
+    const items = Array.from(this.dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((node) => node.getClientRects().length > 0);
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || !last) {
+      event.preventDefault();
+      return;
+    }
+    const active = document.activeElement;
+    const outside = !(active instanceof HTMLElement) || !this.dialog.contains(active);
+    if (event.shiftKey && (outside || active === first)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (outside || active === last)) {
+      event.preventDefault();
+      first.focus();
     }
   }
 
