@@ -1,17 +1,34 @@
 // Game state: the shape of a game, its setup, and the small state steps every rule uses.
-import type { GameData, Space } from './game-data.ts';
+import type { DeckId, GameData, Space } from './game-data.ts';
 import { randomInt, seedRandom, shuffle, type RandomState } from './random.ts';
 
 export type PlayerId = number;
 export type RoadTrouble = 'none' | 'jam' | 'pass';
 
+/** A card held until it is used ("Keep"). `index` is its place in the deck's card list. */
+export interface KeptCard {
+  readonly deck: DeckId;
+  readonly index: number;
+}
+
 export interface Player {
   readonly id: PlayerId;
-  /** May go below zero only while in debt, which rule 1.11 handles (a later Issue). */
+  /** Never below zero: owing more than this is debt (rule 1.11, see debt.ts). */
   readonly cash: number;
   readonly position: number;
   /** Held by Kẹt Xe ('jam') or slowed by Đèo Hải Vân ('pass') until step 1 of the next turn. */
   readonly road: RoadTrouble;
+  /** A bot plays through the same actions as a human (rule 1.1 item 1). */
+  readonly bot: boolean;
+  /** Out of the game (rule 1.11): takes no more turns. */
+  readonly out: boolean;
+  readonly kept: readonly KeptCard[];
+}
+
+/** Card order in one deck: `draw` is the pile to draw from, first entry on top. */
+export interface DeckPiles {
+  readonly draw: readonly number[];
+  readonly discard: readonly number[];
 }
 
 export interface PropertyState {
@@ -48,6 +65,8 @@ export interface TurnState {
 
 export interface GameState {
   readonly random: RandomState;
+  /** Both card decks, shuffled at setup (rule 1.1 item 4). */
+  readonly decks: Readonly<Record<DeckId, DeckPiles>>;
   /** Starts at 1. A round ends when every player has had one turn. */
   readonly round: number;
   /** Play order: seats[0] plays first, then clockwise through the array. */
@@ -101,6 +120,8 @@ export function newTurn(player: Player): TurnState {
 export interface CreateOptions {
   readonly seed: number;
   readonly playerCount: number;
+  /** One flag per player: true for a bot. Default: every player is a human. */
+  readonly bots?: readonly boolean[];
 }
 
 export function createGame(data: GameData, options: CreateOptions): GameState {
@@ -108,12 +129,27 @@ export function createGame(data: GameData, options: CreateOptions): GameState {
     throw new RangeError('a game has two to four players');
   }
   const ids = Array.from({ length: options.playerCount }, (_, i) => i);
+  const bots = options.bots ?? ids.map(() => false);
+  if (bots.length !== options.playerCount) throw new RangeError('one bot flag per player');
   const seating = shuffle(seedRandom(options.seed), ids);
+  let random = seating.random;
+  const decks = {} as Record<DeckId, DeckPiles>;
+  for (const deck of Object.keys(data.decks) as DeckId[]) {
+    const order = shuffle(
+      random,
+      data.decks[deck].map((_, index) => index),
+    );
+    random = order.random;
+    decks[deck] = { draw: order.value, discard: [] };
+  }
   const players: Player[] = ids.map((id) => ({
     id,
     cash: data.startingCash,
     position: 0,
     road: 'none',
+    bot: bots[id] ?? false,
+    out: false,
+    kept: [],
   }));
   const properties = data.spaces.map((space) =>
     isPropertySpace(space) ? { owner: null, mortgaged: false, buildLevel: 0 } : null,
@@ -121,7 +157,8 @@ export function createGame(data: GameData, options: CreateOptions): GameState {
   const first = players[seating.value[0] ?? 0];
   if (!first) throw new RangeError('no first player');
   return {
-    random: seating.random,
+    random,
+    decks,
     round: 1,
     seats: seating.value,
     seatIndex: 0,
