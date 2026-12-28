@@ -21,7 +21,7 @@ import { CALENDAR_SIZE, CALENDAR_SPOT, DICE_SPOTS, decorGeometry, LAND_LEVEL } f
 import { buildingAnchor, cornerPropCentre, nameDirection, TILE_TOP, tokenSlot, tokenYaw, type Point } from './layout.ts';
 import { easeInOut, easeOutBack, type Motion } from './motion.ts';
 import { TUBE_PASTELS } from './palette.ts';
-import { dieGeometry, restingOrientation, TOKEN_KINDS, tokenGeometry } from './pieces.ts';
+import { dieGeometry, restingOrientation, TOKEN_KINDS, tokenGeometry, type TokenKind } from './pieces.ts';
 import type { BoardEvent, BoardView } from './view.ts';
 
 const HOP_MS = 200;
@@ -160,11 +160,25 @@ export class Table {
     };
   }
 
-  /** Sets the whole table to a view at once, without animation. */
-  sync(view: BoardView): void {
-    view.tokens.forEach((space, seat) => {
-      if (seat < SEATS) this.placeToken(seat, space);
+  /**
+   * Sets the token shape of each seat, in seat order. The player's choice of token; the seat's ring colour stays with
+   * the seat. Only the first four kinds are used, one per seat.
+   */
+  setTokenKinds(kinds: readonly TokenKind[]): void {
+    kinds.slice(0, SEATS).forEach((kind, seat) => {
+      const token = this.tokens[seat];
+      if (!token) return;
+      token.geometry.dispose();
+      token.geometry = tokenGeometry(kind, seat);
     });
+    this.deps.request();
+  }
+
+  /** Sets the whole table to a view at once, without animation. A seat the view does not list has no token. */
+  sync(view: BoardView): void {
+    for (let seat = 0; seat < SEATS; seat++) {
+      this.placeToken(seat, view.tokens[seat] ?? null);
+    }
     view.levels.forEach((level, space) => {
       if (this.slotOf.has(space)) this.setLevelNow(space, level);
     });

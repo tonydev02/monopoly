@@ -1,0 +1,249 @@
+// One game on the screen: the rules state, the bots' turns, and the events that are played on the board.
+// The rules module is pure and returns each new state; this class is the only place the UI changes the state, and
+// it does so only through applyAction. Bots act through the same actions (chooseBotAction, src/sim/bot.ts).
+import { applyAction, createGame, type Action, type GameState, type Outcome } from '../rules/index.ts';
+import type { Card, DeckId, GameData } from '../rules/game-data.ts';
+import { getPlayer, type PlayerId, type Stage } from '../rules/state.ts';
+import { applyEvent, eventsBetween, viewOf } from '../demo/events.ts';
+import { chooseBotAction } from '../sim/index.ts';
+import type { TokenKind } from '../render/pieces.ts';
+import type { BoardEvent, BoardView } from '../render/view.ts';
+
+/** What the session draws on: the table, which plays events and sets whole views. */
+export interface BoardSink {
+  sync(view: BoardView): void;
+  play(event: BoardEvent): Promise<void>;
+}
+
+export interface SeatSetup {
+  readonly bot: boolean;
+  readonly token: TokenKind;
+}
+
+export interface SessionOptions {
+  readonly data: GameData;
+  readonly seats: readonly SeatSetup[];
+  readonly seed: number;
+  readonly board: BoardSink;
+  /** Waits between bot actions so a watcher can follow the game. Resolves after about `ms`. */
+  readonly pause: (ms: number) => Promise<void>;
+  /** Called after every change that the screen should draw again. */
+  readonly changed: () => void;
+}
+
+/** A pause after each bot action: long enough to follow a roll, a move and a purchase. */
+export const BOT_PAUSE_MS = 650;
+
+/** Who must answer now. The turn player, unless the state waits for someone else (a trade answer, an auction bid, a debt). */
+export interface Decider {
+  readonly player: PlayerId;
+  readonly role: 'turn' | 'trade' | 'auction' | 'debt';
+}
+
+/** Something the screen shows to a person as a dialog once the board has finished moving. */
+export type Notice =
+  | { readonly kind: 'card'; readonly player: PlayerId; readonly deck: DeckId; readonly card: Card }
+  | { readonly kind: 'out'; readonly player: PlayerId };
+
+export function deciderOf(state: GameState): Decider {
+  const debtor = state.charges[0]?.from;
+  if (debtor !== undefined) return { player: debtor, role: 'debt' };
+  const stage: Stage = state.turn.stage;
+  if (stage.kind === 'trade') return { player: stage.trade.to, role: 'trade' };
+  if (stage.kind === 'auction') return { player: stage.auction.caller, role: 'auction' };
+  return { player: state.turn.player, role: 'turn' };
+}
+
+/**
+ * The card drawn by the last action, if any. The rules do not report it, so it is read from the decks: a draw takes
+ * the top of the draw pile; when the pile was empty, the deck is reshuffled from its discards first.
+ */
+export function drawnCard(
+  data: GameData,
+  before: GameState,
+  after: GameState,
+): { deck: DeckId; index: number } | null {
+  const player = before.turn.player;
+  for (const deck of Object.keys(data.decks) as DeckId[]) {
+    const drawBefore = before.decks[deck].draw;
+    const drawAfter = after.decks[deck].draw;
+    if (drawBefore.length > 0 && drawAfter.length === drawBefore.length - 1) {
+      const index = drawBefore[0];
+      return index === undefined ? null : { deck, index };
+    }
+    const discardsBefore = before.decks[deck].discard;
+    if (drawBefore.length === 0 && discardsBefore.length > 0 && drawAfter.length === discardsBefore.length - 1) {
+      const keptNow = getPlayer(after, player).kept.filter((card) => card.deck === deck);
+      const keptBefore = getPlayer(before, player).kept.filter((card) => card.deck === deck);
+      const kept = keptNow[keptNow.length - 1];
+      if (kept && keptNow.length > keptBefore.length) return { deck, index: kept.index };
+      const discarded = after.decks[deck].discard;
+      if (discarded.length === 1 && discarded[0] !== undefined) return { deck, index: discarded[0] };
+    }
+  }
+  return null;
+}
+
+export class Session {
+  state: GameState;
+  private view: BoardView;
+  private readonly data: GameData;
+  private readonly seats: readonly SeatSetup[];
+  private readonly board: BoardSink;
+  private readonly pause: (ms: number) => Promise<void>;
+  private readonly changed: () => void;
+  private playing: Promise<void> = Promise.resolve();
+  private playbackCount = 0;
+  private queuedNotices: Notice[] = [];
+  private version = 0;
+  private stopped = false;
+  private wake: (() => void) | null = null;
+
+  constructor(options: SessionOptions) {
+    this.data = options.data;
+    this.seats = options.seats;
+    this.board = options.board;
+    this.pause = options.pause;
+    this.changed = options.changed;
+    this.state = createGame(options.data, {
+      seed: options.seed,
+      playerCount: options.seats.length,
+      bots: options.seats.map((seat) => seat.bot),
+    });
+    this.view = viewOf(options.data, this.state);
+  }
+
+  /** Sets the table to the start of the game and starts the turns. */
+  start(): void {
+    this.board.sync(this.view);
+    this.changed();
+    void this.run();
+  }
+
+  /** Ends the session: the turn loop stops after the step in progress. */
+  stop(): void {
+    this.stopped = true;
+    this.wake?.();
+  }
+
+  /** Counts up with each rules step; the screen uses it to tell whether a dialog it closed should come back. */
+  get stateVersion(): number {
+    return this.version;
+  }
+
+  /** True while the board is still moving for the last step. */
+  get animating(): boolean {
+    return this.playbackCount > 0;
+  }
+
+  get seatCount(): number {
+    return this.seats.length;
+  }
+
+  isBot(player: PlayerId): boolean {
+    return this.seats[player]?.bot ?? false;
+  }
+
+  tokenOf(player: PlayerId): TokenKind | undefined {
+    return this.seats[player]?.token;
+  }
+
+  decider(): Decider {
+    return deciderOf(this.state);
+  }
+
+  /** True when a person (not a bot) must answer now, and the board is not moving. */
+  get humanTurn(): boolean {
+    return !this.state.result && !this.animating && !this.isBot(this.decider().player);
+  }
+
+  /** The oldest notice for a person, waiting until the board has stopped moving. */
+  get notice(): Notice | null {
+    return this.animating ? null : (this.queuedNotices[0] ?? null);
+  }
+
+  /** Removes the notice on screen, so the next one can show. */
+  dismissNotice(): void {
+    this.queuedNotices = this.queuedNotices.slice(1);
+    this.changed();
+  }
+
+  /** A person's action. The rules refuse anything that is not legal here, and the outcome says so. */
+  act(action: Action): Outcome {
+    if (!this.humanTurn) return { ok: false, error: 'no person is to act now' };
+    return this.commit(action);
+  }
+
+  private commit(action: Action): Outcome {
+    const before = this.state;
+    const outcome = applyAction(this.data, before, action);
+    if (!outcome.ok) return outcome;
+    const events = eventsBetween(this.data, before, outcome.state, action);
+    this.state = outcome.state;
+    this.version += 1;
+    this.collectNotices(before, outcome.state);
+    this.playEvents(events);
+    this.wake?.();
+    this.changed();
+    return outcome;
+  }
+
+  private collectNotices(before: GameState, after: GameState): void {
+    before.players.forEach((player, id) => {
+      if (this.isBot(id)) return;
+      if (!player.out && after.players[id]?.out) this.queuedNotices.push({ kind: 'out', player: id });
+    });
+    const drawn = drawnCard(this.data, before, after);
+    const player = before.turn.player;
+    if (drawn && !this.isBot(player)) {
+      const card = this.data.decks[drawn.deck][drawn.index];
+      if (card) this.queuedNotices.push({ kind: 'card', player, deck: drawn.deck, card });
+    }
+  }
+
+  private playEvents(events: readonly BoardEvent[]): void {
+    this.playbackCount += 1;
+    this.playing = this.playing
+      .then(async () => {
+        for (const event of events) {
+          this.view = applyEvent(this.view, event);
+          await this.board.play(event);
+        }
+      })
+      .then(
+        () => {
+          this.playbackCount -= 1;
+          this.changed();
+        },
+        (error: unknown) => {
+          this.playbackCount -= 1;
+          // Surface the failure as a page error; the game cannot continue past a broken board.
+          setTimeout(() => {
+            throw error;
+          });
+        },
+      );
+  }
+
+  /** The turn loop: bots act after a pause; a person's turn waits for `act`. */
+  private async run(): Promise<void> {
+    while (!this.stopped && !this.state.result) {
+      await this.playing;
+      if (this.stopped || this.state.result) break;
+      const decider = this.decider();
+      if (!this.isBot(decider.player)) {
+        await new Promise<void>((resolve) => {
+          this.wake = resolve;
+        });
+        this.wake = null;
+        continue;
+      }
+      await this.pause(BOT_PAUSE_MS);
+      await this.playing;
+      if (this.stopped || this.state.result) break;
+      const outcome = this.commit(chooseBotAction(this.data, this.state));
+      if (!outcome.ok) throw new Error(`the bot's action was refused: ${outcome.error}`);
+    }
+    this.changed();
+  }
+}

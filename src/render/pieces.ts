@@ -98,8 +98,7 @@ function seatRing(seat: number): BufferGeometry {
 }
 
 /** The token for one seat: its object and the ring in its player colour, as one geometry. */
-export function tokenGeometry(kind: TokenKind): BufferGeometry {
-  const seat = TOKEN_KINDS.indexOf(kind);
+export function tokenGeometry(kind: TokenKind, seat: number = TOKEN_KINDS.indexOf(kind)): BufferGeometry {
   const ring = seatRing(seat);
   switch (kind) {
     case 'scooter':
