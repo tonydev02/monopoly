@@ -38,7 +38,8 @@ export function languageSwitch(): HTMLElement {
 }
 
 export function header(ctx: Ctx): HTMLElement {
-  const round = ctx.state.round;
+  // The rules count one round past the cap when the game ends; the screen shows the last round played.
+  const round = Math.min(ctx.state.round, ctx.data.roundCap);
   const tet = isTetRound(ctx.data, round);
   return el(
     'header',
