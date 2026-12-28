@@ -22,6 +22,9 @@ Needs Node 24 or newer.
                            #   reload    a bot game reloaded at round 4 ends in the same state as the same seed without a reload
                            #   tet       a bot game to a Tết round, screenshots at 1440x900 and 390x844 in /tmp/pho-e2e
                            #   game      2 people through the screen to the end screen
+                           #   layout    four seats at 1440x900, 390x844 and 360x740: waiting to roll, a buy decision and a bot's
+                           #             turn each keep every seat, the turn line, the feed and every enabled action whole on
+                           #             screen and not overlapping (scripts/layout-e2e.mjs)
                            # (needs `npx playwright install chromium` once)
     npm run e2e:game       # only the seeded two-person game; its options are listed at the top of scripts/play-e2e.mjs
 

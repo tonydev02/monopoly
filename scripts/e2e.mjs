@@ -7,9 +7,12 @@
 //              state as the same seed played without a reload
 //   tet        a bot game is played to a Tết round; the board is screenshotted at both viewports
 //   game       two people played through the buttons to the end screen (scripts/play-e2e.mjs)
+//   layout     four seats at 1440x900, 390x844 and 360x740: waiting to roll, a buy decision and a bot's turn each have every
+//              seat, the turn line, the feed's entries and every enabled action whole inside the screen and not overlapping
+//              (scripts/layout-e2e.mjs)
 // Screenshots go to the --out directory (default /tmp/pho-e2e). Any page error fails the run.
 //
-// Usage: node scripts/e2e.mjs [--out DIR] [--only keyboard,reload,tet,game]
+// Usage: node scripts/e2e.mjs [--out DIR] [--only keyboard,reload,tet,game,layout]
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,6 +20,7 @@ import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { playGame } from './play-e2e.mjs';
+import { layoutCheck } from './layout-e2e.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const VIEWPORTS = {
@@ -380,7 +384,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       out: { type: 'string', default: '/tmp/pho-e2e' },
-      only: { type: 'string', default: 'keyboard,reload,tet,game' },
+      only: { type: 'string', default: 'keyboard,reload,tet,game,layout' },
     },
   });
   const out = resolve(values.out);
@@ -398,6 +402,7 @@ async function main() {
       ['keyboard', () => keyboardCheck(browser, url, out)],
       ['reload', () => reloadCheck(browser, url, out)],
       ['tet', () => tetCheck(browser, url, out)],
+      ['layout', () => layoutCheck(browser, url, out, openPage)],
       [
         'game',
         () =>
