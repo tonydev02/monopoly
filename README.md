@@ -12,6 +12,7 @@ Needs Node 24 or newer.
     npm run typecheck  # TypeScript, strict; src/rules is also checked without DOM or Node types
     npm test           # Vitest
     npm run build      # production build into dist/
+    npm run sim        # balance report: 10,000 bot-vs-bot games on a fixed seed list (about 15 s, not in CI)
 
 CI runs typecheck, test and build on every push and pull request.
 
@@ -25,7 +26,8 @@ CI runs typecheck, test and build on every push and pull request.
 - `src/rules/game-data.ts`: every space, number and card of the design, as one typed file.
   `validate-game-data.ts` checks a loaded copy of it: board size, known kinds, group references,
   whole-number money, rent levels, deck sizes and duplicate names.
-- `src/sim`: headless bot-vs-bot simulator used to balance the numbers.
+- `src/sim`: headless bot-vs-bot simulator used to balance the numbers. `bot.ts` is the baseline bot,
+  `game.ts` plays one game and books its money, `report.ts` checks the seven measures of design section 4.
 - `src/render`: the 3D scene. The only folder that imports Three.js.
 - `src/ui`: menus and HUD in plain DOM and CSS.
 

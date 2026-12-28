@@ -7,6 +7,7 @@
     "dev": "vite",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.rules.json",
     "test": "vitest run",
+    "sim": "node src/sim/run.ts",
     "build": "vite build",
     "preview": "vite preview"
   },
