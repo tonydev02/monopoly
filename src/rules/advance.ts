@@ -2,6 +2,7 @@
 import type { GameData } from './game-data.ts';
 import { isTetRound } from './calendar.ts';
 import { adjustCash } from './money.ts';
+import { endAtRoundCap } from './ending.ts';
 import { finishSteps, startNextTurn, type GameState } from './state.ts';
 
 function withTurnStage(state: GameState, stage: GameState['turn']['stage']): GameState {
@@ -24,6 +25,7 @@ export function completeSteps(data: GameData, state: GameState): GameState {
 /** Turn step 6 ends the turn. A Tết round starts with the bonus for every player still in the game. */
 export function advanceTurn(data: GameData, state: GameState): GameState {
   const next = startNextTurn(state);
+  if (next.round > data.roundCap) return endAtRoundCap(data, next);
   if (next.round === state.round || !isTetRound(data, next.round)) return next;
   return next.players.reduce(
     (current, player) => (player.out ? current : adjustCash(current, player.id, data.tetBonus)),
