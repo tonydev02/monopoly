@@ -191,6 +191,22 @@ export function finishSteps(state: GameState): GameState {
   };
 }
 
+/** Business steps 2 and 6 of rule 1.2: before the first roll of a turn, or after its last roll. */
+export function inBusinessStep(state: GameState): boolean {
+  const stage = state.turn.stage;
+  return (stage.kind === 'roll' && state.turn.rolls === 0) || stage.kind === 'after';
+}
+
+/** Returns the state with one space's property changed. */
+export function patchProperty(state: GameState, space: number, patch: Partial<PropertyState>): GameState {
+  const property = getProperty(state, space);
+  if (!property) throw new RangeError(`space ${space} is not a property`);
+  return {
+    ...state,
+    properties: state.properties.map((p, i) => (i === space ? { ...property, ...patch } : p)),
+  };
+}
+
 export function drawDice(state: GameState, count: 1 | 2): { dice: number[]; random: RandomState } {
   const first = randomInt(state.random, 1, 6);
   if (count === 1) return { dice: [first.value], random: first.random };

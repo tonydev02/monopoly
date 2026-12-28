@@ -1,6 +1,7 @@
 // Rent (rule 1.4). Pure: it returns the amount a visitor owes when landing on a space.
 import type { GameData } from './game-data.ts';
 import { isTetRound } from './calendar.ts';
+import { ownsWholeCity } from './city.ts';
 import { countUnmortgaged } from './property.ts';
 import { getPlayer, getProperty, type GameState, type PlayerId } from './state.ts';
 
@@ -8,15 +9,6 @@ function pick(values: readonly number[], index: number): number {
   const value = values[index];
   if (value === undefined) throw new RangeError(`no rent entry at ${index}`);
   return value;
-}
-
-/** True when the owner holds every street of the city, none mortgaged. */
-function ownsWholeCity(data: GameData, state: GameState, owner: PlayerId, group: string): boolean {
-  return data.spaces.every((space, index) => {
-    if (space.kind !== 'street' || space.group !== group) return true;
-    const property = getProperty(state, index);
-    return property !== null && property.owner === owner && !property.mortgaged;
-  });
 }
 
 /**

@@ -4,6 +4,7 @@
 import type { GameData } from './game-data.ts';
 import { isTetRound } from './calendar.ts';
 import { bid, buy, decline, passBid } from './buying.ts';
+import { build, sell } from './build.ts';
 import { adjustCash, payBank } from './money.ts';
 import { landOn } from './landing.ts';
 import {
@@ -27,6 +28,8 @@ export type Action =
   | { readonly type: 'decline' }
   | { readonly type: 'bid'; readonly amount: number }
   | { readonly type: 'passBid' }
+  | { readonly type: 'build'; readonly space: number }
+  | { readonly type: 'sell'; readonly space: number }
   | { readonly type: 'endTurn' };
 
 function clearRoad(state: GameState): GameState {
@@ -115,6 +118,10 @@ export function applyAction(data: GameData, state: GameState, action: Action): O
       return bid(data, state, action.amount);
     case 'passBid':
       return passBid(state);
+    case 'build':
+      return build(data, state, action.space);
+    case 'sell':
+      return sell(data, state, action.space);
     case 'endTurn':
       return endTurn(data, state);
   }
