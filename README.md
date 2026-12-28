@@ -1,0 +1,27 @@
+# Phố Phường
+
+An original, Vietnam-themed 3D property-trading board game for the browser.
+Working title; the folder is called `monopoly` only by habit. Nothing is playable yet.
+
+## Commands
+
+Needs Node 24 or newer.
+
+    npm install
+    npm run dev        # local dev server
+    npm run typecheck  # TypeScript, strict; src/rules is also checked without DOM or Node types
+    npm test           # Vitest
+    npm run build      # production build into dist/
+
+CI runs typecheck, test and build on every push and pull request.
+
+## Layout
+
+- `src/rules`: the game rules. Plain TypeScript: no DOM, no Three.js, no packages,
+  nothing from the three folders below. `npm run typecheck` and
+  `src/rules/boundary.test.ts` enforce this.
+- `src/sim`: headless bot-vs-bot simulator used to balance the numbers.
+- `src/render`: the 3D scene. The only folder that imports Three.js.
+- `src/ui`: menus and HUD in plain DOM and CSS.
+
+Three.js is the only runtime dependency; there is no UI framework.
