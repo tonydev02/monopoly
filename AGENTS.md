@@ -1,0 +1,1 @@
+This project's rules, decisions and past work are kept in Peek, shared by every agent that works here. Run `peek prime` before you change how something behaves, when the person states a rule or says "remember", when they ask what was tried or why, and when they want something written up or several jobs done. A small fix or a question about the code needs no Peek.
