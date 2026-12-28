@@ -3,13 +3,11 @@
 
 import type { Space } from '../rules/game-data.ts';
 import { INK, LACQUER, PAPER } from './palette.ts';
-import { SHEET_CELL_PX, SHEET_CELLS, SHEET_PX, WHITE_PATCH } from './layout.ts';
+import { labelPlacement, SHEET_CELL_PX, SHEET_CELLS, SHEET_PX, WHITE_PATCH } from './layout.ts';
 
 export const FONT_STACK =
   '"Segoe UI", "Helvetica Neue", Arial, "Noto Sans", "DejaVu Sans", "Liberation Sans", system-ui, sans-serif';
 
-/** The text box inside a cell, as a fraction of the cell: the rest is margin, where the group strip sits. */
-const TEXT_BOX = 0.66;
 const MAX_LINES = 4;
 const LARGEST_FONT_PX = 56;
 const SMALLEST_FONT_PX = 18;
@@ -37,13 +35,13 @@ interface Fit {
   readonly lines: string[];
 }
 
-/** The largest font size at which the name fits the text box in at most MAX_LINES lines. */
-function fitName(ctx: CanvasRenderingContext2D, name: string, box: number): Fit {
+/** The largest font size at which the name fits its box (width and height, in pixels) in at most MAX_LINES lines. */
+function fitName(ctx: CanvasRenderingContext2D, name: string, width: number, height: number): Fit {
   for (let fontPx = LARGEST_FONT_PX; fontPx >= SMALLEST_FONT_PX; fontPx -= 2) {
     ctx.font = `600 ${fontPx}px ${FONT_STACK}`;
-    const lines = wrap(ctx, name, box);
-    const height = lines.length * fontPx * LINE_HEIGHT;
-    if (lines.length <= MAX_LINES && height <= box) return { fontPx, lines };
+    const lines = wrap(ctx, name, width);
+    const textHeight = lines.length * fontPx * LINE_HEIGHT;
+    if (lines.length <= MAX_LINES && textHeight <= height) return { fontPx, lines };
   }
   throw new Error(`"${name}" does not fit its label at ${SMALLEST_FONT_PX}px`);
 }
@@ -62,7 +60,6 @@ export function paintLabelSheet(spaces: readonly Space[]): HTMLCanvasElement {
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, SHEET_PX, SHEET_PX);
 
-  const box = SHEET_CELL_PX * TEXT_BOX;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -74,10 +71,12 @@ export function paintLabelSheet(spaces: readonly Space[]): HTMLCanvasElement {
     ctx.fillStyle = PAPER;
     ctx.fillRect(x, y, SHEET_CELL_PX, SHEET_CELL_PX);
 
-    const fit = fitName(ctx, space.name, box);
+    // The name is moved toward the board's edge, away from where pieces and buildings stand (layout.ts).
+    const placement = labelPlacement(index);
+    const fit = fitName(ctx, space.name, SHEET_CELL_PX * placement.width, SHEET_CELL_PX * placement.height);
     ctx.fillStyle = space.kind === 'corner' ? LACQUER : INK;
-    const cx = x + SHEET_CELL_PX / 2;
-    const cy = y + SHEET_CELL_PX / 2;
+    const cx = x + SHEET_CELL_PX / 2 + placement.dx * SHEET_CELL_PX;
+    const cy = y + SHEET_CELL_PX / 2 + placement.dy * SHEET_CELL_PX;
     const step = fit.fontPx * LINE_HEIGHT;
     const first = cy - ((fit.lines.length - 1) * step) / 2;
     fit.lines.forEach((line, n) => ctx.fillText(line, cx, first + n * step));
