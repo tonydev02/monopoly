@@ -9,6 +9,7 @@
     "test": "vitest run",
     "sim": "node src/sim/run.ts",
     "build": "vite build",
+    "e2e": "node scripts/play-e2e.mjs",
     "preview": "vite preview",
     "measure:board": "node scripts/measure-board.mjs"
   },

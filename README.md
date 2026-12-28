@@ -15,6 +15,9 @@ Needs Node 24 or newer.
     npm run sim        # balance report: 10,000 bot-vs-bot games on a fixed seed list (about 15 s; CI runs 1,000)
     npm run measure:board  # builds, serves dist/ and measures the board in headless Chromium (Playwright);
                            # writes screenshots and measurements.json to /tmp (design section 5.2)
+    npm run e2e            # plays a seeded game through the screen only (headless Chromium, Playwright): 2 people to the
+                           # end screen, or --mode bots-rounds for 1 person and 3 bots; screenshots to /tmp/pho-e2e
+                           # (needs `npx playwright install chromium` once)
 
 Open `index.html` through `npm run dev` with query flags:
 
@@ -23,7 +26,7 @@ Open `index.html` through `npm run dev` with query flags:
     ?demo&speed=4      faster (default 2); ?demo&skipTo=12 plays to round 12 without animation first
     ?measure           exposes the stage as window.phoPhuong for the measurement and screenshot scripts
 
-CI runs typecheck, test and build on every push and pull request.
+CI runs typecheck, test and build on every push and pull request, the balance simulation, and the seeded two-person game (`npm run e2e`).
 
 ## Layout
 
