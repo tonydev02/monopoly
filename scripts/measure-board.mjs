@@ -15,7 +15,7 @@ import { chromium } from 'playwright';
 const root = resolve(import.meta.dirname, '..');
 const outDir = resolve(process.argv[2] ?? `/tmp/pho-board-${Date.now()}`);
 const port = 4173;
-const url = `http://127.0.0.1:${port}/?measure`;
+const url = `http://127.0.0.1:${port}/?demo&measure`; // the demo shows the board; the menu hides the canvas
 const VIEWPORTS = [
   { name: 'desktop-1440x900', width: 1440, height: 900, dpr: 1 },
   { name: 'phone-390x844', width: 390, height: 844, dpr: 2 },
@@ -121,12 +121,36 @@ async function measureViewport(browserArgs, viewport) {
   const screenshot = join(outDir, `board-${viewport.name}.png`);
   await page.screenshot({ path: screenshot });
 
+  // The demo keeps playing on the board; stop it, let its last step finish, then set the table to fixed views below. Without
+  // this, a Tết round in the demo would be counted in the readings for the other rounds.
+  await page.evaluate(() => window.phoPhuong.demo?.stop());
+  await page.waitForTimeout(1500);
+
   const state = await page.evaluate((samples) => {
     const stage = window.phoPhuong;
     const { renderer, scene, camera } = stage;
+    // What the scene holds before culling: every visible mesh, counted with all its instances. three.js culls instanced
+    // meshes by a bounding sphere cached at their first draw, so renderer.info can miss buildings added later; this does not.
+    const holding = () => {
+      let meshes = 0;
+      let triangles = 0;
+      scene.traverseVisible((object) => {
+        if (!object.isMesh) return;
+        meshes += 1;
+        const geometry = object.geometry;
+        const corners = geometry.index ? geometry.index.count : geometry.attributes.position.count;
+        triangles += (corners / 3) * (object.isInstancedMesh ? object.count : 1);
+      });
+      return { meshes, triangles };
+    };
+    // The budget view: four tokens, two dice, round 1 (not Tết), no buildings.
+    const empty = Array.from({ length: 36 }, () => 0);
+    stage.table.sync({ tokens: [1, 10, 19, 28], levels: empty, dice: [3, 4], round: 1, tet: false });
+    stage.tet.setOn(false);
     renderer.render(scene, camera);
     const startDrawCalls = renderer.info.render.calls;
     const startTriangles = renderer.info.render.triangles;
+    const startHolding = holding();
     let texture = null;
     let meshes = 0;
     scene.traverse((object) => {
@@ -154,6 +178,7 @@ async function measureViewport(browserArgs, viewport) {
     stage.table.fillStreets(4);
     renderer.render(scene, camera);
     const info = renderer.info;
+    const levelHolding = holding();
 
     // Average CPU-side cost of a frame; finish() waits for the software GL queue, so it is not GPU time on real hardware.
     const frames = 60;
@@ -162,7 +187,30 @@ async function measureViewport(browserArgs, viewport) {
     renderer.getContext().finish();
     const msPerFrame = (performance.now() - started) / frames;
 
+    // The same with a Tết round on: the lanterns and the petals are added (tet.ts). The petals move, so each frame draws them.
+    stage.tet.setOn(true);
+    stage.tet.tick(performance.now());
+    renderer.render(scene, camera);
+    const tetDrawCalls = renderer.info.render.calls;
+    const tetTriangles = renderer.info.render.triangles;
+    const tetHolding = holding();
+    const tetStarted = performance.now();
+    for (let frame = 0; frame < frames; frame++) {
+      stage.tet.tick(performance.now());
+      renderer.render(scene, camera);
+    }
+    renderer.getContext().finish();
+    const tetMsPerFrame = (performance.now() - tetStarted) / frames;
+    stage.tet.setOn(false);
+    // A Tết round's lanterns and petals are a few hundred triangles; this reading is the whole Tết scene.
+
     return {
+      startHolding,
+      levelHolding,
+      tetHolding,
+      tetDrawCalls,
+      tetTriangles,
+      tetMsPerFrame,
       startDrawCalls,
       startTriangles,
       drawCalls: info.render.calls,
@@ -235,8 +283,9 @@ console.log(`script (bytes): raw ${downloads.script.raw}, gzip ${downloads.scrip
 for (const result of results) {
   console.log(`\n${result.viewport.name}`);
   console.log(`  time to board: median ${result.timeToBoardMs.median} ms, runs ${result.timeToBoardMs.runs.join(', ')}`);
-  console.log(`  start position: draw calls ${result.startDrawCalls}, triangles ${result.startTriangles}`);
-  console.log(`  every street at level 4: draw calls ${result.drawCalls}, triangles ${result.triangles}, meshes ${result.meshes}`);
+  console.log(`  start position (tokens, dice): held ${result.startHolding.triangles} triangles in ${result.startHolding.meshes} meshes; drawn ${result.startDrawCalls} calls, ${result.startTriangles} triangles`);
+  console.log(`  every street at level 4: held ${result.levelHolding.triangles} triangles in ${result.levelHolding.meshes} meshes; drawn ${result.drawCalls} calls, ${result.triangles} triangles`);
+  console.log(`  with a Tết round: held ${result.tetHolding.triangles} triangles in ${result.tetHolding.meshes} meshes; drawn ${result.tetDrawCalls} calls, ${result.tetTriangles} triangles; cpu ms per frame ${result.tetMsPerFrame.toFixed(2)}`);
   console.log(`  geometries ${result.geometries}, textures ${result.textures}, programs ${result.programs}`);
   console.log(`  label texture ${result.texture?.width}x${result.texture?.height}`);
   console.log(`  cpu ms per frame (software GL) ${result.msPerFrame.toFixed(2)}`);

@@ -50,6 +50,8 @@ export interface Stage {
   readonly controls: OrbitControls;
   readonly motion: Motion;
   readonly table: Table;
+  /** The Tết scene: lanterns and petals, on in a Tết round (tet.ts). */
+  readonly tet: TetScene;
   /** Draws the calendar again, after a change of language. */
   repaint(): void;
   /**
@@ -208,5 +210,5 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     return best;
   };
 
-  return { renderer, scene, camera, controls, motion, table, repaint: () => table.repaint(), spaceAt };
+  return { renderer, scene, camera, controls, motion, table, tet: tetScene, repaint: () => table.repaint(), spaceAt };
 }

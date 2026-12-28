@@ -128,7 +128,7 @@ async function keyboardCheck(browser, url, out) {
   for (const seed of KEYBOARD_SEEDS) {
     const run = await keyboardGame(browser, url, out, seed, runs.length === 0);
     run.dialogs.forEach((kind) => dialogs.add(kind));
-    runs.push({ seed, round: run.round, ended: run.ended, focusReturns: run.focusReturns, trapChecks: run.trapChecks });
+    runs.push({ seed, round: run.round, ended: run.ended, focusReturns: run.focusReturns, trapChecks: run.trapChecks, tetUnderReducedMotion: run.tetUnderReducedMotion ?? 'not reached' });
   }
   return { ok: true, dialogs: [...dialogs].sort(), runs };
 }
@@ -137,11 +137,20 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
   const { context, page, errors } = await openPage(browser, url, { reducedMotion: 'reduce' });
   const log = { dialogs: [], focusReturns: 0, trapChecks: 0 };
   const checkedManual = new Set();
+  let tetChecked = false;
   try {
-    await page.goto(`${url}/?speed=50&seed=${seed}`, { waitUntil: 'load' });
+    await page.goto(`${url}/?speed=50&seed=${seed}&measure`, { waitUntil: 'load' });
     // The menu: language to English, then Start, all by Tab and Enter.
     if ((await tabTo(page, 'body', ['lang-en'])) !== 'lang-en') fail('keyboard: the English switch cannot be reached by Tab');
     await page.keyboard.press('Enter');
+    // The sound switch: its label says what the next press does; two presses by keyboard put it back.
+    const soundLabel = () => page.locator('[data-focus-key="sound"]').textContent();
+    if ((await tabTo(page, 'body', ['sound'])) !== 'sound') fail('keyboard: the sound switch cannot be reached by Tab');
+    const first = await soundLabel();
+    await page.keyboard.press('Enter');
+    const second = await soundLabel();
+    await page.keyboard.press('Enter');
+    if (first === second || (await soundLabel()) !== first) fail('keyboard: the sound switch does not toggle and back by keyboard');
     if ((await tabTo(page, 'body', ['start'])) !== 'start') fail('keyboard: Start cannot be reached by Tab');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.game-screen');
@@ -151,6 +160,15 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
 
     for (let step = 0; step < 4000; step++) {
       const state = await screenState(page);
+      if (!tetChecked && state.round >= 12) {
+        // A Tết round is on: under reduced motion the lanterns and petals are not shown at all.
+        const tet = await page.evaluate(() => ({ badge: !!document.querySelector('.tet-badge'), scene: window.phoPhuong?.tet.group.visible ?? null }));
+        if (tet.badge) {
+          tetChecked = true;
+          if (tet.scene !== false) fail('keyboard: the Tết scene is shown under reduced motion');
+          log.tetUnderReducedMotion = 'off';
+        }
+      }
       if (state.dialog === 'end') break;
       if (state.round > KEYBOARD_ROUNDS && !state.dialog) break;
 
@@ -216,6 +234,30 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
 
 /** Plays a bot game with a reload part way through, and one straight through; both must end in the same state. */
 async function reloadCheck(browser, url, out) {
+  // Phone width: the Continue prompt only (the full reload comparison runs at desktop width).
+  const phone = await openPage(browser, url, { viewport: VIEWPORTS.phone });
+  try {
+    await phone.page.goto(`${url}/?speed=50`, { waitUntil: 'load' });
+    await phone.page.getByRole('radio', { name: '2', exact: true }).check();
+    await phone.page.locator('input[name="seat-0-kind"][value="bot"]').check();
+    await phone.page.locator('input[name="seat-1-kind"][value="bot"]').check();
+    await phone.page.fill('#seed', '5');
+    await phone.page.getByRole('button', { name: /Bắt đầu chơi|Start game/ }).click();
+    await phone.page.waitForSelector('.game-screen');
+    for (let i = 0; ; i++) {
+      const text = await phone.page.evaluate((key) => localStorage.getItem(key), SAVE_KEY);
+      if (text && JSON.parse(text).state.round >= 2) break;
+      if (i > 3000) fail('reload: the phone game did not reach round 2');
+      await sleep(50);
+    }
+    await phone.page.reload({ waitUntil: 'load' });
+    await phone.page.waitForSelector('[data-focus-key="resume"]');
+    await phone.page.screenshot({ path: join(out, 'continue-prompt-phone.png') });
+  } finally {
+    await phone.context.close();
+  }
+
+
   const seed = 5;
   const setUp = async (page) => {
     await page.goto(`${url}/?speed=50`, { waitUntil: 'load' });
