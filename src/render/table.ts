@@ -48,6 +48,8 @@ export interface TableDeps {
   readonly request: () => void;
   /** The calendar's face: its material, and a repaint when the round changes. */
   readonly calendar: { readonly material: Material; paint(round: number, tet: boolean): void };
+  /** Turns the Tết scene on or off with the round (tet.ts). */
+  readonly tet: (on: boolean) => void;
   readonly spaces: readonly Space[];
   readonly groups: readonly CityGroup[];
 }
@@ -187,6 +189,13 @@ export class Table {
     this.round = view.round;
     this.tet = view.tet;
     this.deps.calendar.paint(this.round, this.tet);
+    this.deps.tet(this.tet);
+    this.deps.request();
+  }
+
+  /** Draws the calendar again, in the current language. */
+  repaint(): void {
+    this.deps.calendar.paint(this.round, this.tet);
     this.deps.request();
   }
 
@@ -206,6 +215,7 @@ export class Table {
         this.round = event.round;
         this.tet = event.tet;
         this.deps.calendar.paint(this.round, this.tet);
+        this.deps.tet(this.tet);
         this.deps.request();
         return Promise.resolve();
       case 'end':

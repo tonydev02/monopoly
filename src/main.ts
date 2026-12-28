@@ -1,5 +1,6 @@
 import { createStage, type Stage } from './render/index.ts';
 import { mountUi } from './ui/index.ts';
+import { t } from './ui/i18n.ts';
 import { Demo } from './demo/demo.ts';
 
 const ui = document.querySelector<HTMLElement>('#ui');
@@ -14,7 +15,13 @@ const demoMode = params.has('demo');
 // The screen first, so there is something to read while the scene builds. A game (the default) starts from the menu;
 // `?demo` plays the seeded bot game on the board instead (src/demo).
 const app = demoMode ? null : mountUi({ root: ui, canvas, defaultSeed: params.get('seed') ?? '' });
-const stage: Stage = createStage(canvas, { reducedMotion });
+// The calendar's words follow the interface language; the stage asks for them each time it paints the calendar.
+const calendarText = () => ({
+  tet: t('calendarTet'),
+  month: (month: number) => t('calendarMonth', { month }),
+  round: (round: number) => t('calendarRound', { round }),
+});
+const stage: Stage = createStage(canvas, { reducedMotion, calendarText });
 stage.motion.speed = Number.isFinite(speed) && speed > 0 ? speed : 1;
 
 let demo: Demo | null = null;
@@ -24,6 +31,7 @@ if (app) {
     play: (event) => stage.table.play(event),
     spaceAt: (clientX, clientY) => stage.spaceAt(clientX, clientY),
     setTokenKinds: (kinds) => stage.table.setTokenKinds(kinds),
+    repaint: () => stage.repaint(),
     pause: (ms) => stage.motion.wait(ms),
   });
 } else {

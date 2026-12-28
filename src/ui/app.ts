@@ -37,6 +37,8 @@ import {
 export interface BoardPort extends BoardSink {
   spaceAt(clientX: number, clientY: number): number | null;
   setTokenKinds(kinds: readonly TokenKind[]): void;
+  /** Draws the calendar again, in the current language. */
+  repaint(): void;
   pause(ms: number): Promise<void>;
 }
 
@@ -369,6 +371,7 @@ export function mountApp(options: AppOptions): App {
     document.documentElement.lang = locale();
     document.title = t('appName');
     canvas.setAttribute('aria-label', t('boardLabel'));
+    board?.repaint();
     if (session) render();
     else renderMenu();
   });

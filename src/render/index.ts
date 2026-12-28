@@ -17,7 +17,7 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GAME_DATA } from '../rules/game-data.ts';
 import { buildBoardGeometry } from './board-geometry.ts';
-import { paintCalendar } from './centre.ts';
+import { paintCalendar, type CalendarText } from './centre.ts';
 import { paintLabelSheet } from './labels.ts';
 import { centringOffset, fitDistance } from './framing.ts';
 import { cellCentre, GRID, SPACE_COUNT, TILE_TOP } from './layout.ts';
@@ -25,6 +25,7 @@ import { Motion } from './motion.ts';
 import { PAPER } from './palette.ts';
 import { Table } from './table.ts';
 import { tableSurface } from './surface.ts';
+import { TetScene } from './tet.ts';
 
 const FOV_DEGREES = 35;
 /** Default view: 40 degrees above the board, from the bottom edge (lower than before, so buildings show their height). */
@@ -36,8 +37,10 @@ const CALENDAR_PX = { width: 400, height: 240 } as const;
 const PAN_LIMIT = GRID * 0.3;
 
 export interface StageOptions {
-  /** Under reduced motion every animation ends at once. */
+  /** Under reduced motion every animation ends at once, and the Tết scene is never shown. */
   readonly reducedMotion: boolean;
+  /** The calendar's words in the interface language, read each time the calendar is painted. */
+  readonly calendarText: () => CalendarText;
 }
 
 export interface Stage {
@@ -47,6 +50,8 @@ export interface Stage {
   readonly controls: OrbitControls;
   readonly motion: Motion;
   readonly table: Table;
+  /** Draws the calendar again, after a change of language. */
+  repaint(): void;
   /**
    * The board space whose centre is nearest a client point (CSS pixels), or null when the point is not near any space.
    * Used for taps: the point must be within half a tile's width of the space centre on screen.
@@ -97,16 +102,19 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   calendarCanvas.height = CALENDAR_PX.height;
   const calendarTexture = new CanvasTexture(calendarCanvas);
   calendarTexture.colorSpace = SRGBColorSpace;
+  const tetScene = new TetScene(!options.reducedMotion);
+  scene.add(tetScene.group);
   const table = new Table({
     motion,
     request: requestRender,
     calendar: {
       material: new MeshLambertMaterial({ map: calendarTexture }),
       paint(round, tet) {
-        paintCalendar(calendarCanvas, round, tet);
+        paintCalendar(calendarCanvas, round, tet, options.calendarText());
         calendarTexture.needsUpdate = true;
       },
     },
+    tet: (on) => tetScene.setOn(on),
     spaces: GAME_DATA.spaces,
     groups: GAME_DATA.groups,
   });
@@ -149,12 +157,13 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   function frame(): void {
     pending = false;
     const stillMoving = motion.tick();
+    const petalsMoving = tetScene.tick(performance.now());
     renderer.render(scene, camera);
     if (!firstFrameDone) {
       firstFrameDone = true;
       performance.mark('board-ready');
     }
-    if (stillMoving) requestRender();
+    if (stillMoving || petalsMoving) requestRender();
   }
 
   controls.addEventListener('change', () => {
@@ -199,5 +208,5 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     return best;
   };
 
-  return { renderer, scene, camera, controls, motion, table, spaceAt };
+  return { renderer, scene, camera, controls, motion, table, repaint: () => table.repaint(), spaceAt };
 }

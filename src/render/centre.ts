@@ -202,11 +202,18 @@ export function monthOf(round: number): number {
   return ((round - 1) % 12) + 1;
 }
 
+/** The words on the calendar's face, in the interface language. */
+export interface CalendarText {
+  readonly tet: string;
+  month(month: number): string;
+  round(round: number): string;
+}
+
 /**
  * Paints the calendar's face on a canvas: the month, and the round. In a Tết round the face is lacquer red
- * and says Tết. Needs a browser canvas; the rest of the table does not.
+ * and shows the Tết word. Needs a browser canvas; the rest of the table does not.
  */
-export function paintCalendar(canvas: HTMLCanvasElement, round: number, tet: boolean): void {
+export function paintCalendar(canvas: HTMLCanvasElement, round: number, tet: boolean, words: CalendarText): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D canvas is not available for the calendar');
   const { width, height } = canvas;
@@ -220,7 +227,7 @@ export function paintCalendar(canvas: HTMLCanvasElement, round: number, tet: boo
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `700 ${height * 0.36}px ${FONT_STACK}`;
-  ctx.fillText(tet ? 'Tết' : `Tháng ${monthOf(round)}`, width / 2, height * 0.52);
+  ctx.fillText(tet ? words.tet : words.month(monthOf(round)), width / 2, height * 0.52);
   ctx.font = `600 ${height * 0.16}px ${FONT_STACK}`;
-  ctx.fillText(tet ? `Tháng ${monthOf(round)}` : `Vòng ${round}`, width / 2, height * 0.86);
+  ctx.fillText(tet ? words.month(monthOf(round)) : words.round(round), width / 2, height * 0.86);
 }

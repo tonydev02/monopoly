@@ -281,15 +281,17 @@ async function tetCheck(browser, url, out) {
   for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.phone]) {
     const { context, page, errors } = await openPage(browser, url, { viewport });
     try {
-      await page.goto(`${url}/?speed=50`, { waitUntil: 'load' });
+      // Slower than the other checks: a Tết round lasts a few bot turns, and the screenshot must fall inside it.
+      await page.goto(`${url}/?speed=2`, { waitUntil: 'load' });
       await page.getByRole('radio', { name: '2', exact: true }).check();
       await page.locator('input[name="seat-0-kind"][value="bot"]').check();
       await page.locator('input[name="seat-1-kind"][value="bot"]').check();
       await page.fill('#seed', '5');
       await page.getByRole('button', { name: /Bắt đầu chơi|Start game/ }).click();
       await page.waitForSelector('.game-screen');
-      await page.waitForFunction(() => document.querySelector('.tet-badge') !== null, null, { timeout: 600_000, polling: 200 });
-      await sleep(800);
+      await page.waitForFunction(() => document.querySelector('.tet-badge') !== null, null, { timeout: 600_000, polling: 100 });
+      await sleep(400);
+      if ((await page.locator('.tet-badge').count()) === 0) fail(`tet: the round ended before the screenshot at ${viewport.name}`);
       await page.screenshot({ path: join(out, `tet-${viewport.name}.png`) });
       if (errors.length) fail(`tet: page errors at ${viewport.name}: ${errors.join('; ')}`);
       result[viewport.name] = 'shot';

@@ -18,6 +18,7 @@ function newTable(): Table {
     motion: new Motion({ reducedMotion: true, request: () => {} }),
     request: () => {},
     calendar: { material: new MeshBasicMaterial(), paint: () => {} },
+    tet: () => {},
     spaces: GAME_DATA.spaces,
     groups: GAME_DATA.groups,
   });
