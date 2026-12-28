@@ -4,6 +4,8 @@ import { advanceTurn } from './advance.ts';
 import { bid, buy, decline, passBid } from './buying.ts';
 import { build, sell } from './build.ts';
 import { keptWithBenefit, moveForward, useKept } from './cards.ts';
+import { answerTrade, propose } from './trade.ts';
+import { ride, rideOffered, stay } from './train.ts';
 import { autoLiquidate, raiseByMortgage, raiseBySale, settleCharges, useRentCard } from './debt.ts';
 import { addCharge, adjustCash } from './money.ts';
 import { mortgage, redeem } from './mortgage.ts';
@@ -17,6 +19,7 @@ import {
   type GameState,
   type Outcome,
   type Stage,
+  type Trade,
 } from './state.ts';
 
 export type RoadChoice = 'xe-om' | 'lose-roll' | 'tunnel' | 'take-pass' | 'use-card';
@@ -34,6 +37,10 @@ export type Action =
   | { readonly type: 'redeem'; readonly space: number }
   | { readonly type: 'autoLiquidate' }
   | { readonly type: 'useRentCard' }
+  | { readonly type: 'propose'; readonly trade: Trade }
+  | { readonly type: 'answerTrade'; readonly accept: boolean }
+  | { readonly type: 'ride'; readonly space: number }
+  | { readonly type: 'stay' }
   | { readonly type: 'chooseSpace'; readonly space: number }
   | { readonly type: 'endTurn' };
 
@@ -113,6 +120,7 @@ export function playDice(data: GameData, state: GameState, dice: readonly number
   next = { ...next, turn: { ...next.turn, rolls: next.turn.rolls + 1, lastRollDoubles: doubles } };
 
   next = landOn(data, withStage(next, { kind: 'resolving', next: null }), to);
+  if (rideOffered(data, next, to)) return ok(withStage(next, { kind: 'ride' }));
   return ok(settleCharges(data, next));
 }
 
@@ -168,6 +176,14 @@ export function applyAction(data: GameData, state: GameState, action: Action): O
       return useRentCard(data, state);
     case 'chooseSpace':
       return chooseSpace(data, state, action.space);
+    case 'propose':
+      return propose(data, state, action.trade);
+    case 'answerTrade':
+      return answerTrade(data, state, action.accept);
+    case 'ride':
+      return ride(data, state, action.space);
+    case 'stay':
+      return stay(data, state);
     case 'endTurn':
       return endTurn(data, state);
   }

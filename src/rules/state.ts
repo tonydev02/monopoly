@@ -55,6 +55,10 @@ export type Stage =
   | { readonly kind: 'choose'; readonly collectSalary: boolean }
   /** Giải tỏa mặt bằng: the player must sell one level (rule 3.6). */
   | { readonly kind: 'sellLevel' }
+  /** The Thống Nhất train: the player may ride to another station they own (rule 1.8 item 4). */
+  | { readonly kind: 'ride' }
+  /** A proposal waiting for the other player's answer; `back` is the business step to return to (rule 1.8). */
+  | { readonly kind: 'trade'; readonly trade: Trade; readonly back: Stage }
   /** A step is being carried out. `next` is the stage to enter when its payments are settled (null: finish the dice steps). */
   | { readonly kind: 'resolving'; readonly next: { readonly kind: 'roll'; readonly dice: 1 | 2 } | null }
   | { readonly kind: 'after' };
@@ -66,6 +70,19 @@ export interface Charge {
   readonly amount: number;
   /** Rent can be cancelled by a kept card while in debt (rule 3.5, Khách quen). */
   readonly kind: 'rent' | 'other';
+}
+
+/** What one side of a trade gives: properties (board indices) and cash. */
+export interface Offer {
+  readonly spaces: readonly number[];
+  readonly cash: number;
+}
+
+/** A proposal from the turn player to `to`: `give` comes from the turn player, `get` from `to`. */
+export interface Trade {
+  readonly to: PlayerId;
+  readonly give: Offer;
+  readonly get: Offer;
 }
 
 /** How the game ended (rule 1.12). */
@@ -82,6 +99,8 @@ export interface TurnState {
   readonly lastRollDoubles: boolean;
   /** Landed on Kẹt Xe or Đèo Hải Vân this turn, so no extra roll. */
   readonly movementEnded: boolean;
+  /** Trade proposals made this turn (at most three, rule 1.8). */
+  readonly proposals: number;
 }
 
 export interface GameState {
@@ -139,6 +158,7 @@ export function newTurn(player: Player): TurnState {
     rolls: 0,
     lastRollDoubles: false,
     movementEnded: false,
+    proposals: 0,
   };
 }
 

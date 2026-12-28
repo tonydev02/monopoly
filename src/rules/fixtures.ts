@@ -104,6 +104,10 @@ export function chooseAction(state: GameState): Action {
       return { type: 'endTurn' };
     case 'choose':
       return { type: 'chooseSpace', space: (me.position + 7) % GAME_DATA.spaces.length };
+    case 'ride':
+      return { type: 'stay' };
+    case 'trade':
+      return { type: 'answerTrade', accept: false };
     case 'sellLevel':
       for (let space = 0; space < GAME_DATA.spaces.length; space++) {
         if (applyAction(GAME_DATA, state, { type: 'sell', space }).ok) return { type: 'sell', space };
