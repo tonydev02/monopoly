@@ -18,15 +18,14 @@ import { GAME_DATA } from '../rules/game-data.ts';
 import { buildBoardGeometry } from './board-geometry.ts';
 import { paintCalendar } from './centre.ts';
 import { paintLabelSheet } from './labels.ts';
+import { centringOffset, fitDistance } from './framing.ts';
 import { Motion } from './motion.ts';
 import { PAPER } from './palette.ts';
 import { Table } from './table.ts';
 
 const FOV_DEGREES = 35;
-/** Radius of the sphere that must stay in view: the board's half-diagonal, with a margin. */
-const FIT_RADIUS = 6.2;
-/** Default view: 50 degrees above the board, from the bottom edge. */
-const ELEVATION_RADIANS = (50 * Math.PI) / 180;
+/** Default view: 40 degrees above the board, from the bottom edge (lower than before, so buildings show their height). */
+const ELEVATION_RADIANS = (40 * Math.PI) / 180;
 const ZOOM_IN_LIMIT = 0.4;
 const ZOOM_OUT_LIMIT = 1.6;
 const CALENDAR_PX = { width: 256, height: 160 } as const;
@@ -43,13 +42,6 @@ export interface Stage {
   readonly controls: OrbitControls;
   readonly motion: Motion;
   readonly table: Table;
-}
-
-/** Distance at which the fit sphere fills the view, whichever of the vertical or horizontal field is narrower. */
-function fitDistance(aspect: number): number {
-  const vertical = (FOV_DEGREES * Math.PI) / 360;
-  const horizontal = Math.atan(Math.tan(vertical) * aspect);
-  return FIT_RADIUS / Math.sin(Math.min(vertical, horizontal));
 }
 
 /** Builds the board, the table and the camera and starts drawing into the canvas. The menu is already on screen by then. */
@@ -123,7 +115,7 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
     const height = canvas.clientHeight;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    const nextFit = fitDistance(camera.aspect);
+    const nextFit = fitDistance(camera.aspect, FOV_DEGREES, ELEVATION_RADIANS);
     const current = fit === 0 ? nextFit : camera.position.distanceTo(controls.target) * (nextFit / fit);
     fit = nextFit;
     controls.minDistance = fit * ZOOM_IN_LIMIT;
@@ -133,6 +125,8 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
       controls.target.y + direction.y * current,
       controls.target.z + direction.z * current,
     );
+    // Centre the board's box on the canvas; the orbit pivot stays on the board's middle.
+    camera.setViewOffset(width, height, 0, centringOffset(current, camera.aspect, FOV_DEGREES, ELEVATION_RADIANS, height), width, height);
     camera.updateProjectionMatrix();
     controls.update();
   };

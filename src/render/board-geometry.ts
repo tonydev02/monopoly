@@ -7,7 +7,7 @@ import type { Group, Space } from '../rules/game-data.ts';
 import { cellOf, cellRect, innerEdge, labelUv, whitePatchUv, HALF, SPACE_COUNT, type Rect } from './layout.ts';
 import { FRAME, WALL } from './palette.ts';
 
-const SLAB_HALF = HALF + 0.3;
+export const SLAB_HALF = HALF + 0.3;
 const SLAB_RADIUS = 0.5;
 const SLAB_DEPTH = 0.3;
 const ARC_SEGMENTS = 6;
