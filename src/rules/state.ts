@@ -1,0 +1,162 @@
+// Game state: the shape of a game, its setup, and the small state steps every rule uses.
+import type { GameData, Space } from './game-data.ts';
+import { randomInt, seedRandom, shuffle, type RandomState } from './random.ts';
+
+export type PlayerId = number;
+export type RoadTrouble = 'none' | 'jam' | 'pass';
+
+export interface Player {
+  readonly id: PlayerId;
+  /** May go below zero only while in debt, which rule 1.11 handles (a later Issue). */
+  readonly cash: number;
+  readonly position: number;
+  /** Held by Kẹt Xe ('jam') or slowed by Đèo Hải Vân ('pass') until step 1 of the next turn. */
+  readonly road: RoadTrouble;
+}
+
+export interface PropertyState {
+  readonly owner: PlayerId | null;
+  readonly mortgaged: boolean;
+  /** 0 to 4. Building is rule 1.6, a later Issue; rent reads this value. */
+  readonly buildLevel: number;
+}
+
+export interface Auction {
+  readonly space: number;
+  /** The player whose call it is. */
+  readonly caller: PlayerId;
+  readonly passed: readonly PlayerId[];
+  readonly high: { readonly player: PlayerId; readonly amount: number } | null;
+}
+
+export type Stage =
+  | { readonly kind: 'road' }
+  | { readonly kind: 'roll'; readonly dice: 1 | 2 }
+  | { readonly kind: 'buy'; readonly space: number }
+  | { readonly kind: 'auction'; readonly auction: Auction }
+  | { readonly kind: 'after' };
+
+export interface TurnState {
+  readonly player: PlayerId;
+  readonly stage: Stage;
+  /** Rolls made so far this turn: at most 2 (the first roll and one extra on doubles). */
+  readonly rolls: number;
+  readonly lastRollDoubles: boolean;
+  /** Landed on Kẹt Xe or Đèo Hải Vân this turn, so no extra roll. */
+  readonly movementEnded: boolean;
+}
+
+export interface GameState {
+  readonly random: RandomState;
+  /** Starts at 1. A round ends when every player has had one turn. */
+  readonly round: number;
+  /** Play order: seats[0] plays first, then clockwise through the array. */
+  readonly seats: readonly PlayerId[];
+  readonly seatIndex: number;
+  /** Indexed by player id. */
+  readonly players: readonly Player[];
+  /** Indexed by board space. Null for spaces that are not streets, stations or markets. */
+  readonly properties: readonly (PropertyState | null)[];
+  readonly turn: TurnState;
+}
+
+export type Outcome = { readonly ok: true; readonly state: GameState } | { readonly ok: false; readonly error: string };
+
+export function ok(state: GameState): Outcome {
+  return { ok: true, state };
+}
+
+export function fail(error: string): Outcome {
+  return { ok: false, error };
+}
+
+export function getPlayer(state: GameState, id: PlayerId): Player {
+  const player = state.players[id];
+  if (!player) throw new RangeError(`no player ${id}`);
+  return player;
+}
+
+export function getProperty(state: GameState, space: number): PropertyState | null {
+  return state.properties[space] ?? null;
+}
+
+export function replacePlayer(state: GameState, next: Player): GameState {
+  return { ...state, players: state.players.map((p) => (p.id === next.id ? next : p)) };
+}
+
+export function isPropertySpace(space: Space): boolean {
+  return space.kind === 'street' || space.kind === 'station' || space.kind === 'market';
+}
+
+export function newTurn(player: Player): TurnState {
+  return {
+    player: player.id,
+    stage: player.road === 'none' ? { kind: 'roll', dice: 2 } : { kind: 'road' },
+    rolls: 0,
+    lastRollDoubles: false,
+    movementEnded: false,
+  };
+}
+
+export interface CreateOptions {
+  readonly seed: number;
+  readonly playerCount: number;
+}
+
+export function createGame(data: GameData, options: CreateOptions): GameState {
+  if (!Number.isInteger(options.playerCount) || options.playerCount < 2 || options.playerCount > 4) {
+    throw new RangeError('a game has two to four players');
+  }
+  const ids = Array.from({ length: options.playerCount }, (_, i) => i);
+  const seating = shuffle(seedRandom(options.seed), ids);
+  const players: Player[] = ids.map((id) => ({
+    id,
+    cash: data.startingCash,
+    position: 0,
+    road: 'none',
+  }));
+  const properties = data.spaces.map((space) =>
+    isPropertySpace(space) ? { owner: null, mortgaged: false, buildLevel: 0 } : null,
+  );
+  const first = players[seating.value[0] ?? 0];
+  if (!first) throw new RangeError('no first player');
+  return {
+    random: seating.random,
+    round: 1,
+    seats: seating.value,
+    seatIndex: 0,
+    players,
+    properties,
+    turn: newTurn(first),
+  };
+}
+
+/** Moves on to the next seat, starting its turn. Called only after the turn has ended. */
+export function startNextTurn(state: GameState): GameState {
+  const nextIndex = (state.seatIndex + 1) % state.seats.length;
+  const wrapped = nextIndex === 0;
+  const nextPlayer = getPlayer(state, state.seats[nextIndex] ?? 0);
+  return {
+    ...state,
+    seatIndex: nextIndex,
+    round: wrapped ? state.round + 1 : state.round,
+    turn: newTurn(nextPlayer),
+  };
+}
+
+/** Turn steps 4 and 5: an extra roll on doubles if movement did not end on a corner, otherwise step 6. */
+export function finishSteps(state: GameState): GameState {
+  const turn = state.turn;
+  const extraRoll = turn.lastRollDoubles && turn.rolls < 2 && !turn.movementEnded;
+  return {
+    ...state,
+    turn: { ...turn, stage: extraRoll ? { kind: 'roll', dice: 2 } : { kind: 'after' } },
+  };
+}
+
+export function drawDice(state: GameState, count: 1 | 2): { dice: number[]; random: RandomState } {
+  const first = randomInt(state.random, 1, 6);
+  if (count === 1) return { dice: [first.value], random: first.random };
+  const second = randomInt(first.random, 1, 6);
+  return { dice: [first.value, second.value], random: second.random };
+}
