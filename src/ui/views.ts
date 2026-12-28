@@ -1,6 +1,7 @@
 // The content of each dialog and of the action buttons. Every control is enabled from the move list (legal.ts), so a
 // button is only live when the rules accept its action. Each builder reads the current state through Ctx.
 import type { Sound } from './sound.ts';
+import type { Pace } from './pace.ts';
 import type { Action } from '../rules/index.ts';
 import type { GameData } from '../rules/game-data.ts';
 import { netWorth } from '../rules/ending.ts';
@@ -49,6 +50,7 @@ export interface Ctx {
   dismissNotice(): void;
   newGame(): void;
   readonly sound: Sound;
+  readonly pace: Pace;
 }
 
 // ---------- small builders ----------

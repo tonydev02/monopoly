@@ -11,7 +11,8 @@ import { locale, onLocaleChange, t } from './i18n.ts';
 import { defaultForm, menuScreen, type GameStart, type MenuForm, type ResumeOffer } from './menu.ts';
 import { readSave, writeSave, type SavedGame } from './save.ts';
 import { Sound } from './sound.ts';
-import { actionBar, header, lookup, seats } from './panel.ts';
+import { Pace } from './pace.ts';
+import { actionBar, feedRegion, header, lookup, renderFeed, seats } from './panel.ts';
 import { nameplate } from './nameplate.ts';
 import { Session, type BoardSink, type Notice, type SeatSetup } from './session.ts';
 import { playerName } from './describe.ts';
@@ -48,6 +49,8 @@ export interface AppOptions {
   readonly canvas: HTMLCanvasElement;
   /** The seed shown in the menu first, from `?seed=` in the address. */
   readonly defaultSeed: string;
+  /** The bot speed the address asks for (`?pace=`), for this page only; null when it asks for none. */
+  readonly pace?: string | null;
 }
 
 export interface App {
@@ -83,6 +86,11 @@ export function mountApp(options: AppOptions): App {
   let resumeOffered = saved !== null;
   // Sound made in code (sound.ts). Audio starts only after a press or a key; the first one unlocks it.
   const sound = new Sound(storage);
+  // The bots' speed (pace.ts). The screen redraws on a change, so the switch shows the new choice.
+  const pace = new Pace(storage, options.pace ?? null);
+  pace.onChange(() => {
+    if (session) render();
+  });
   const unlockSound = () => sound.unlock();
   document.addEventListener('pointerdown', unlockSound, { capture: true });
   document.addEventListener('keydown', unlockSound, { capture: true });
@@ -117,8 +125,11 @@ export function mountApp(options: AppOptions): App {
   };
   scrollNode.addEventListener('scroll', scrollMore, { passive: true });
   new ResizeObserver(scrollMore).observe(scrollNode);
+  // The feed is its own region, so a redraw after every step leaves its list where the person scrolled it.
+  // Open on a wide screen; on a phone it opens with one tap, so the board and the turn line keep the room.
+  const feed = feedRegion(!window.matchMedia('(max-width: 720px), (max-aspect-ratio: 4 / 5)').matches);
   const dockNode = el('div', { className: 'action-dock' });
-  const gameScreen = el('div', { className: 'game-screen' }, scrollNode, dockNode);
+  const gameScreen = el('div', { className: 'game-screen' }, scrollNode, feed.root, dockNode);
   // Built once: a redraw after every bot step must not close the dropdown or drop the choice in it.
   // Rebuilt when the language changes (see onLocaleChange): its labels are text from the string table.
   let lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
@@ -175,6 +186,7 @@ export function mountApp(options: AppOptions): App {
       dismissNotice: () => current.dismissNotice(),
       newGame: () => backToMenu(),
       sound,
+      pace,
     };
   }
 
@@ -255,8 +267,9 @@ export function mountApp(options: AppOptions): App {
   function render(): void {
     if (!session || document.body.dataset['screen'] !== 'game') return;
     const ctx = contextFor(session);
-    keepFocus([scrollNode, dockNode, overlay], () => {
+    keepFocus([scrollNode, feed.root, dockNode, overlay], () => {
       fill(scrollNode, header(ctx), seats(ctx), lookupNode, moreButton());
+      renderFeed(feed, ctx);
       fill(dockNode, actionBar(ctx));
       renderNameplate(ctx);
     });
@@ -350,6 +363,7 @@ export function mountApp(options: AppOptions): App {
       changed: () => render(),
       persist: (next) => writeSave(storage, { seats, state: next.state, notices: next.notices }),
       sound: (cue, count) => sound.play(cue, count),
+      botPauseMs: () => pace.ms,
     });
     session = current;
     drafts = emptyDrafts();

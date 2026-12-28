@@ -80,11 +80,17 @@ async function screenState(page) {
   return page.evaluate(() => {
     const dialog = document.querySelector('dialog[open]');
     const round = Number(document.querySelector('.round')?.textContent.match(/\d+/)?.[0] ?? 0);
+    const feedLines = [...document.querySelectorAll('.feed-list .feed-line:not(.muted) span')].map((node) => node.textContent ?? '');
     return {
       dialog: dialog?.dataset.dialog ?? null,
       round,
       actions: [...document.querySelectorAll('.actions button:not([disabled])')].map((b) => b.dataset.focusKey),
       dialogKeys: dialog ? [...dialog.querySelectorAll('button:not([disabled])')].map((b) => b.dataset.focusKey ?? '') : [],
+      // The turn line (role=status) and the name of the seat whose turn it is.
+      banner: document.querySelector('.turn-banner .status')?.textContent ?? '',
+      current: document.querySelector(".seat[data-current='true'] h3")?.textContent ?? '',
+      feedCount: feedLines.length,
+      rentLines: feedLines.filter((line) => / rent /.test(line)).length,
     };
   });
 }
@@ -128,8 +134,10 @@ async function keyboardCheck(browser, url, out) {
   for (const seed of KEYBOARD_SEEDS) {
     const run = await keyboardGame(browser, url, out, seed, runs.length === 0);
     run.dialogs.forEach((kind) => dialogs.add(kind));
-    runs.push({ seed, round: run.round, ended: run.ended, focusReturns: run.focusReturns, trapChecks: run.trapChecks, tetUnderReducedMotion: run.tetUnderReducedMotion ?? 'not reached' });
+    runs.push({ seed, round: run.round, ended: run.ended, focusReturns: run.focusReturns, trapChecks: run.trapChecks, tetUnderReducedMotion: run.tetUnderReducedMotion ?? 'not reached', rentLines: run.rentLines });
   }
+  // The feed shows rent payments: across the games at least one rent line must have been written.
+  if (!runs.some((run) => run.rentLines > 0)) fail('keyboard: the feed never showed a rent payment');
   return { ok: true, dialogs: [...dialogs].sort(), runs };
 }
 
@@ -219,6 +227,13 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
         continue;
       }
 
+      // The turn line names whoever is to act: "Your turn" for the person, the bot's name while a bot plays.
+      if (state.banner.includes('is playing') && !state.banner.includes(state.current)) {
+        fail(`keyboard: the turn line "${state.banner}" does not name ${state.current}`);
+      }
+      if (state.actions.includes('roll') && !state.banner.startsWith('Your turn')) fail(`keyboard: the turn line "${state.banner}" does not say it is your turn`);
+      log.rentLines = Math.max(log.rentLines ?? 0, state.rentLines);
+
       const order = ['roll', 'end-turn', 'stay', 'auto', 'open-debt', 'open-ride', 'open-choose', 'open-sell-level', 'open-bid', 'open-offer', 'buy', 'decline', 'pass'];
       const road = state.actions.filter((k) => k.startsWith('road-'));
       const next = [...order, ...road].find((key) => state.actions.includes(key));
@@ -227,14 +242,21 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
         continue;
       }
       if ((await tabTo(page, '.actions', [next])) !== next) fail(`keyboard: ${next} cannot be reached by Tab`);
+      const before = state.feedCount;
       await page.keyboard.press('Enter');
+      if (next === 'roll') {
+        // The feed gains a line for the person's roll (its sentence names the dice and where the piece lands).
+        await page.waitForFunction((count) => document.querySelectorAll('.feed-list .feed-line:not(.muted)').length > count, before, { timeout: 10_000 }).catch(() => {
+          fail(`keyboard: the feed gained no line after a roll (seed ${seed}, round ${state.round})`);
+        });
+      }
     }
     const final = await screenState(page);
     const ended = final.dialog === 'end';
     if (!ended && final.round < KEYBOARD_ROUNDS) fail(`keyboard: seed ${seed} stopped at round ${final.round}, not at the end`);
     if (errors.length) fail(`keyboard: page errors: ${errors.join('; ')}`);
     if (screenshot) await page.screenshot({ path: join(out, 'keyboard-english-desktop.png') });
-    return { ...log, round: final.round, ended };
+    return { ...log, round: final.round, ended, rentLines: Math.max(log.rentLines ?? 0, final.rentLines) };
   } finally {
     await context.close();
   }

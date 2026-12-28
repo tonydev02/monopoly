@@ -14,7 +14,7 @@ const demoMode = params.has('demo');
 
 // The screen first, so there is something to read while the scene builds. A game (the default) starts from the menu;
 // `?demo` plays the seeded bot game on the board instead (src/demo).
-const app = demoMode ? null : mountUi({ root: ui, canvas, defaultSeed: params.get('seed') ?? '' });
+const app = demoMode ? null : mountUi({ root: ui, canvas, defaultSeed: params.get('seed') ?? '', pace: params.get('pace') });
 // The calendar's words follow the interface language; the stage asks for them each time it paints the calendar.
 const calendarText = () => ({
   tet: t('calendarTet'),

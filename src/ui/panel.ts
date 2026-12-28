@@ -7,11 +7,15 @@ import { cityStreets } from '../rules/city.ts';
 import { getPlayer, getProperty, inBusinessStep } from '../rules/state.ts';
 import { SEAT_COLOURS, type TokenKind } from '../render/pieces.ts';
 import { monthOf } from '../render/centre.ts';
-import { el, type Child } from './dom.ts';
+import { el, fill, type Child } from './dom.ts';
 import { levelName, playerName } from './describe.ts';
+import { lineText, seatOf, type FeedLine } from './feed.ts';
+import { PACE_KINDS, type PaceKind } from './pace.ts';
+import { format } from './i18n.ts';
 import { money, setLocale, locale, t, type Locale } from './i18n.ts';
 import type { StringKey } from './strings/vi.ts';
 import { button, roadButtons, type Ctx, type ManualKind } from './views.ts';
+import type { Pace } from './pace.ts';
 import type { Sound } from './sound.ts';
 
 const TOKEN_KEYS: Record<TokenKind, StringKey> = {
@@ -53,6 +57,21 @@ export function soundSwitch(sound: Sound): HTMLElement {
   });
 }
 
+const PACE_KEYS: Record<PaceKind, StringKey> = { normal: 'paceNormal', fast: 'paceFast', skip: 'paceSkip' };
+
+/** The bot-speed switch: three choices, the current one pressed. Remembered by pace.ts. */
+export function paceSwitch(pace: Pace): HTMLElement {
+  const current = pace.current;
+  const option = (kind: PaceKind) =>
+    el('button', {
+      className: 'lang-btn',
+      text: t(PACE_KEYS[kind]),
+      attrs: { type: 'button', 'aria-pressed': current === kind, 'data-focus-key': `pace-${kind}` },
+      on: { click: () => pace.set(kind) },
+    });
+  return el('div', { className: 'lang-switch pace-switch', attrs: { role: 'group', 'aria-label': t('paceLabel') } }, ...PACE_KINDS.map(option));
+}
+
 export function header(ctx: Ctx): HTMLElement {
   // The rules count one round past the cap when the game ends; the screen shows the last round played.
   const round = Math.min(ctx.state.round, ctx.data.roundCap);
@@ -67,7 +86,7 @@ export function header(ctx: Ctx): HTMLElement {
       el('span', { className: 'round', text: `${t('panelRound', { round })} · ${t('panelMonth', { month: monthOf(round) })}` }),
       tet ? el('span', { className: 'tet-badge', text: t('panelTet') }) : null,
     ),
-    el('div', { className: 'head-controls' }, languageSwitch(), soundSwitch(ctx.sound)),
+    el('div', { className: 'head-controls' }, languageSwitch(), soundSwitch(ctx.sound), paceSwitch(ctx.pace)),
     tet ? el('p', { className: 'tet-note', text: t('panelTetNote') }) : null,
   );
 }
@@ -111,7 +130,7 @@ function seatCard(ctx: Ctx, seat: PlayerId): HTMLElement {
       current ? el('span', { className: 'turn-tag', text: t('panelTurn') }) : null,
     ),
     token ? el('p', { className: 'seat-token', text: tokenLabel(token) }) : null,
-    el('p', { className: 'cash' }, el('span', { text: t('panelCash') }), el('b', { className: 'num', text: money(player.cash) })),
+    el('p', { className: 'cash' }, el('span', { text: t('panelCash') }), el('b', { className: 'num', text: money(player.cash) }), cashNote(ctx, seat)),
     player.out ? el('p', { className: 'note', text: t('panelOut') }) : null,
     debt > 0 ? el('p', { className: 'debt', text: t('panelDebt', { amount: money(debt) }) }) : null,
     el('h4', { className: 'sub', text: t('panelProperties') }),
@@ -121,6 +140,15 @@ function seatCard(ctx: Ctx, seat: PlayerId): HTMLElement {
     el('h4', { className: 'sub', text: t('panelCards') }),
     cards.length > 0 ? el('p', { className: 'cards', text: cards.join(', ') }) : el('p', { className: 'muted', text: t('panelNoCards') }),
   );
+}
+
+/** The change of this seat's cash made by the last step, for a short time: "+150" or "−85" (the sign is written, not only coloured). */
+function cashNote(ctx: Ctx, seat: PlayerId): HTMLElement | null {
+  const change = ctx.session.cashNotes.get(seat);
+  if (change === undefined || change === 0) return null;
+  const up = change > 0;
+  const text = format(t(up ? 'cashUp' : 'cashDown'), { amount: money(Math.abs(change)) });
+  return el('span', { className: `cash-note ${up ? 'up' : 'down'}`, text });
 }
 
 function cityRow(group: Group, owned: number, total: number, streets: string[]): HTMLElement {
@@ -173,23 +201,12 @@ export function lookup(data: GameData, onPick: (space: number) => void): HTMLEle
 
 /** The controls for the step in play. A person's controls are live only when the rules accept them. */
 export function actionBar(ctx: Ctx): HTMLElement {
-  const { state, session, moves, enabled } = ctx;
-  const decider = session.decider();
+  const { state, moves, enabled } = ctx;
+  const decider = ctx.session.decider();
   const stage = state.turn.stage;
   const buttons: Child[] = [];
-  let status = '';
 
-  if (state.result) {
-    status = '';
-  } else if (session.isBot(decider.player)) {
-    status = t('statusBot', { name: ctx.seatLabel(decider.player) });
-  } else if (decider.role === 'turn') {
-    status = t('statusYou');
-  } else {
-    status = t('statusDecides', { name: ctx.seatLabel(decider.player) });
-  }
-
-  if (!state.result && !session.isBot(decider.player)) {
+  if (!state.result && !ctx.session.isBot(decider.player)) {
     switch (decider.role) {
       case 'debt':
         buttons.push(
@@ -218,9 +235,120 @@ export function actionBar(ctx: Ctx): HTMLElement {
   return el(
     'section',
     { className: 'actions', attrs: { 'aria-label': t('actionsLabel') } },
-    el('p', { className: 'status', text: status, attrs: { role: 'status', 'aria-live': 'polite' } }),
+    turnBanner(ctx),
     el('div', { className: 'action-row' }, ...buttons),
   );
+}
+
+/** What the game waits for now, in words. */
+function waitingText(ctx: Ctx): string {
+  const { state, session } = ctx;
+  if (state.result) return t('bannerEnded');
+  const decider = session.decider();
+  const name = ctx.seatLabel(decider.player);
+  if (session.isBot(decider.player)) {
+    switch (decider.role) {
+      case 'turn':
+        return t('bannerBot', { name });
+      case 'trade':
+        return t('bannerWaitTrade', { name });
+      case 'auction':
+        return t('bannerWaitAuction', { name });
+      case 'debt':
+        return t('bannerWaitDebt', { name });
+    }
+  }
+  switch (decider.role) {
+    case 'turn':
+      return t('bannerYou', { what: turnWhat(ctx) });
+    case 'trade':
+      return t('bannerYou', { what: t('bannerTrade') });
+    case 'auction':
+      return t('bannerYou', { what: t('bannerAuction') });
+    case 'debt':
+      return t('bannerYou', { what: t('bannerDebt') });
+  }
+}
+
+/** The step the person must take in their own turn, in words. */
+function turnWhat(ctx: Ctx): string {
+  const stage = ctx.state.turn.stage;
+  switch (stage.kind) {
+    case 'roll':
+      return t('bannerRoll');
+    case 'buy':
+      return format(t('bannerBuy'), { space: ctx.data.spaces[stage.space]?.name ?? '' });
+    case 'road':
+      return t('bannerRoad');
+    case 'ride':
+      return t('bannerRide');
+    case 'choose':
+      return t('bannerChoose');
+    case 'sellLevel':
+      return t('bannerSellLevel');
+    default:
+      return t('bannerAfter');
+  }
+}
+
+/**
+ * The turn line at the top of the action bar: whose turn it is and what the game waits for, in that player's colour,
+ * with the last dice as two faces and their total. It is the one status line of the screen (role="status").
+ */
+export function turnBanner(ctx: Ctx): HTMLElement {
+  const seat = ctx.session.decider().player;
+  const colour = SEAT_COLOURS[seat] ?? '#22304A';
+  const roll = ctx.session.lastRoll;
+  const total = roll ? roll.dice.reduce((sum, die) => sum + die, 0) : 0;
+  return el(
+    'div',
+    { className: 'turn-banner', style: { '--seat': colour } },
+    el('p', { className: 'status', text: waitingText(ctx), attrs: { role: 'status', 'aria-live': 'polite' } }),
+    roll
+      ? el(
+          'p',
+          { className: 'dice-line', attrs: { 'aria-label': `${t('bannerLastRoll')}: ${roll.dice.join(' + ')} = ${total}` } },
+          el('span', { className: 'dice-label', text: t('bannerLastRoll'), attrs: { 'aria-hidden': true } }),
+          ...roll.dice.map((die) => el('span', { className: 'die', text: String(die), attrs: { 'aria-hidden': true } })),
+          el('span', { className: 'dice-total', text: format(t('bannerTotal'), { total }), attrs: { 'aria-hidden': true } }),
+        )
+      : null,
+  );
+}
+
+/** The feed region: a disclosure with its own list, so the list keeps its scroll position across redraws. */
+export interface FeedRegion {
+  readonly root: HTMLDetailsElement;
+  readonly summary: HTMLElement;
+  readonly list: HTMLElement;
+}
+
+export function feedRegion(open: boolean): FeedRegion {
+  const summary = el('summary', { className: 'feed-title' });
+  const list = el('ol', { className: 'feed-list', attrs: { 'aria-live': 'polite' } });
+  const root = el('details', { className: 'feed', attrs: { open, 'data-focus-key': 'feed' } }, summary, list);
+  return { root, summary, list };
+}
+
+/** Draws the feed, newest line first. Each line starts with its seat's colour mark. */
+export function renderFeed(region: FeedRegion, ctx: Ctx): void {
+  const lines: readonly FeedLine[] = ctx.session.feed;
+  region.summary.textContent = `${t('feedTitle')} · ${lines.length}`;
+  const name = (seat: number) => ctx.seatLabel(seat);
+  const items =
+    lines.length === 0
+      ? [el('li', { className: 'feed-line muted', text: t('feedEmpty') })]
+      : [...lines].reverse().map((line) => {
+          const seat = seatOf(line);
+          const colour = seat === null ? 'transparent' : (SEAT_COLOURS[seat] ?? '#22304A');
+          return el(
+            'li',
+            { className: 'feed-line' },
+            el('i', { className: 'dot', style: { '--seat': colour }, attrs: { 'aria-hidden': true } }),
+            el('span', { text: lineText(ctx.data, line, name) }),
+          );
+        });
+  fill(region.list, ...items);
 }
 
 function turnButtons(ctx: Ctx, kind: string): Child[] {
