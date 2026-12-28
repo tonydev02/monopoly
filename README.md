@@ -39,8 +39,10 @@ CI runs typecheck, test and build on every push and pull request.
   `game.ts` plays one game and books its money, `report.ts` checks the seven measures of design section 4.
 - `src/render`: the 3D scene. The only folder that imports Three.js. `layout.ts` places the 36 spaces on a 10 x 10 grid
   and the pieces, buildings and names on each tile; `board-geometry.ts` builds the one board mesh from `GAME_DATA`;
-  `labels.ts` paints the Vietnamese names onto one canvas. `pieces.ts` (tokens, dice), `buildings.ts` (quán, tube houses,
-  hotels, drawn instanced), `centre.ts` (coastline relief, decks, corner props, calendar) are built in code with vertex colours.
+  `labels.ts` paints the Vietnamese names onto one canvas, turned up the side columns. `pieces.ts` (tokens with a ring in
+  the player's colour, dice), `buildings.ts` (quán, tube houses, hotels, drawn instanced), `centre.ts` (coastline relief,
+  decks, corner props, calendar) are built in code with vertex colours. `framing.ts` sets the default camera so the board
+  fills the screen; `surface.ts` is the table under the board. Soft shadows are blobs in `table.ts`, not real-time shadows.
   `table.ts` holds the pieces and plays `BoardView` events on them; `motion.ts` runs the animations, which draw only while
   something moves and end at once under reduced motion.
 - `src/demo`: the demo. `events.ts` derives the events (dice, moves, buildings, leavers, round, end) by comparing rules
