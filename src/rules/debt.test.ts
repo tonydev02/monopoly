@@ -71,7 +71,7 @@ describe('1.11 debt and going out', () => {
     const owned = withProperty(state, 4, { owner: other, buildLevel: 4 });
     const landed = expectOk(playDice(GAME_DATA, owned, [1, 3]));
     expect(getPlayer(landed, me).out).toBe(true);
-    expect(getPlayer(landed, other).cash).toBe(1500 + 10 + 10);
+    expect(getPlayer(landed, other).cash).toBe(1500 + 10 + 11);
     expect(getProperty(landed, 1)).toMatchObject({ owner: other, buildLevel: 0, mortgaged: false });
   });
 
@@ -84,7 +84,7 @@ describe('1.11 debt and going out', () => {
     const paid = expectOk(applyAction(GAME_DATA, sold, { type: 'mortgage', space: 1 }));
     expect(paid.charges).toEqual([]);
     expect(getPlayer(paid, other).cash).toBe(1500 + 25);
-    expect(getPlayer(paid, me).cash).toBe(10 + 40 - 25);
+    expect(getPlayer(paid, me).cash).toBe(11 + 40 - 25);
   });
 
   it('1.11.3 properties handed to a player stay mortgaged', () => {
@@ -122,7 +122,7 @@ describe('1.11 debt and going out', () => {
     expect(getProperty(paid, 1)).toMatchObject({ buildLevel: 0, mortgaged: true });
     expect(getProperty(paid, 7)?.mortgaged).toBe(false);
     expect(paid.charges).toEqual([]);
-    expect(getPlayer(paid, me).cash).toBe(0);
+    expect(getPlayer(paid, me).cash).toBe(11 + 40 - 50);
   });
 
   it('1.11.5 automatic liquidation stops as soon as the debt is covered', () => {

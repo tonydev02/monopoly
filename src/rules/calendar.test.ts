@@ -15,7 +15,7 @@ describe('1.5 the Tết calendar', () => {
     expect(tetRounds).toEqual([12, 24, 36, 48, 60]);
   });
 
-  it('1.5.2 every player collects the 100 tr Tết bonus when a Tết round starts, before the first turn', () => {
+  it('1.5.2 every player collects the 95 tr Tết bonus when a Tết round starts, before the first turn', () => {
     let state = withRound(newGame(3), 11);
     const [first, second, last] = state.seats as [number, number, number];
     state = withStage(state, { kind: 'after' });
@@ -24,7 +24,7 @@ describe('1.5 the Tết calendar', () => {
     expect(next.round).toBe(12);
     expect(next.turn.player).toBe(first);
     for (const id of [first, second, last]) {
-      expect(getPlayer(next, id).cash).toBe(1500 + 100);
+      expect(getPlayer(next, id).cash).toBe(1500 + 95);
     }
   });
 

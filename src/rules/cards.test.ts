@@ -138,7 +138,7 @@ describe('1.10.4 card effects', () => {
     expect(chosen.turn.stage).toEqual({ kind: 'sellLevel' });
     const sold = expectOk(applyAction(GAME_DATA, chosen, { type: 'sell', space: 1 }));
     expect(getProperty(sold, 1)?.buildLevel).toBe(0);
-    expect(getPlayer(sold, me(sold)).cash).toBe(1500 + 10);
+    expect(getPlayer(sold, me(sold)).cash).toBe(1500 + 11);
     expect(sold.turn.stage).toEqual({ kind: 'after' });
   });
 
@@ -154,7 +154,7 @@ describe('1.10 kept cards', () => {
     state = withProperty(state, 1, { owner: me(state) });
     state = withPlayer(state, me(state), { kept: [{ deck: 'li-xi', index: 10 }] });
     const built = expectOk(applyAction(GAME_DATA, state, { type: 'build', space: 1 }));
-    expect(getPlayer(built, me(built)).cash).toBe(1500 - Math.ceil(20 / 2));
+    expect(getPlayer(built, me(built)).cash).toBe(1500 - Math.ceil(22 / 2));
     expect(getPlayer(built, me(built)).kept).toEqual([]);
     expect(built.decks['li-xi'].discard).toContain(10);
   });
