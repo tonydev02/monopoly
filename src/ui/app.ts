@@ -8,7 +8,8 @@ import { DialogHost, type DialogSpec } from './dialogs.ts';
 import { el, fill } from './dom.ts';
 import { allowed, legalMoves, type Moves } from './legal.ts';
 import { locale, onLocaleChange, t } from './i18n.ts';
-import { defaultForm, menuScreen, type GameStart, type MenuForm } from './menu.ts';
+import { defaultForm, menuScreen, type GameStart, type MenuForm, type ResumeOffer } from './menu.ts';
+import { readSave, writeSave, type SavedGame } from './save.ts';
 import { actionBar, header, lookup, seats } from './panel.ts';
 import { nameplate } from './nameplate.ts';
 import { Session, type BoardSink, type Notice, type SeatSetup } from './session.ts';
@@ -55,6 +56,15 @@ const MANUAL_KINDS: readonly ManualKind[] = ['build', 'sell', 'mortgage', 'redee
 const TAP_SLOP_PX = 8;
 const TAP_MAX_MS = 500;
 
+/** localStorage, or null where the browser blocks it: the game then runs without a save. */
+function browserStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function emptyDrafts(): Drafts {
   return { bid: null, trade: { partner: null, giveSpaces: [], giveCash: 0, getSpaces: [], getCash: 0 } };
 }
@@ -64,6 +74,10 @@ export function mountApp(options: AppOptions): App {
   let board: BoardPort | null = null;
   let session: Session | null = null;
   let form: MenuForm = defaultForm(options.defaultSeed);
+  // The game saved in this browser (save.ts). Offered on the menu until the person chooses a new game.
+  const storage = browserStorage();
+  let saved: SavedGame | null = readSave(storage, GAME_DATA);
+  let resumeOffered = saved !== null;
   let drafts: Drafts = emptyDrafts();
   let manual: ManualKind | null = null;
   let handedOffVersion = -1;
@@ -250,27 +264,60 @@ export function mountApp(options: AppOptions): App {
 
   function renderMenu(): void {
     const focusKey = root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset['focusKey'] : undefined;
+    const offer: ResumeOffer | null =
+      saved && resumeOffered
+        ? {
+            round: Math.min(saved.state.round, GAME_DATA.roundCap),
+            players: saved.seats.length,
+            resume: continueSaved,
+            fresh: () => {
+              resumeOffered = false;
+              renderMenu();
+            },
+          }
+        : null;
     root.replaceChildren(
-      menuScreen(form, {
-        redraw: renderMenu,
-        start: startGame,
-      }),
+      menuScreen(
+        form,
+        {
+          redraw: renderMenu,
+          start: startGame,
+        },
+        offer,
+      ),
     );
     if (focusKey) root.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();
   }
 
   function startGame(game: GameStart): void {
+    openGame(
+      game.seats.map((seat) => ({ bot: seat.bot, token: seat.token })),
+      { kind: 'new', seed: game.seed },
+    );
+  }
+
+  function continueSaved(): void {
+    if (!saved) return;
+    const game = saved;
+    saved = null;
+    resumeOffered = false;
+    openGame(game.seats, { kind: 'resume', game });
+  }
+
+  /** Starts a new game, or carries on a saved one, and draws it. Every action after this is saved. */
+  function openGame(seats: readonly SeatSetup[], source: { kind: 'new'; seed: number } | { kind: 'resume'; game: SavedGame }): void {
     if (!board) return;
     session?.stop();
-    const seats: SeatSetup[] = game.seats.map((seat) => ({ bot: seat.bot, token: seat.token }));
     board.setTokenKinds(seats.map((seat) => seat.token));
     const current = new Session({
       data: GAME_DATA,
       seats,
-      seed: game.seed,
+      seed: source.kind === 'new' ? source.seed : 0,
+      resume: source.kind === 'resume' ? { state: source.game.state, notices: source.game.notices } : undefined,
       board,
       pause: (ms) => board?.pause(ms) ?? Promise.resolve(),
       changed: () => render(),
+      persist: (next) => writeSave(storage, { seats, state: next.state, notices: next.notices }),
     });
     session = current;
     drafts = emptyDrafts();

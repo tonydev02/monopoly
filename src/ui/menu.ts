@@ -61,14 +61,47 @@ export function gameStart(form: MenuForm): GameStart {
   return { seats: form.seats.slice(0, form.players), seed };
 }
 
+/** The offer to carry on a saved game, shown above the form. `fresh` hides the offer; the saved game stays until a new one starts. */
+export interface ResumeOffer {
+  readonly round: number;
+  readonly players: number;
+  readonly resume: () => void;
+  readonly fresh: () => void;
+}
+
 export interface MenuHandlers {
   /** The number of players changed: the menu is drawn again. */
   readonly redraw: () => void;
   readonly start: (game: GameStart) => void;
 }
 
+function resumePanel(offer: ResumeOffer): HTMLElement {
+  return el(
+    'section',
+    { className: 'resume', attrs: { 'aria-labelledby': 'resume-title' } },
+    el('h2', { className: 'resume-title', text: t('resumeTitle'), attrs: { id: 'resume-title' } }),
+    el('p', { className: 'hint', text: t('resumeBody', { round: offer.round, players: offer.players }) }),
+    el(
+      'div',
+      { className: 'menu-actions' },
+      el('button', {
+        className: 'btn primary',
+        text: t('resumeContinue'),
+        attrs: { type: 'button', 'data-focus-key': 'resume' },
+        on: { click: offer.resume },
+      }),
+      el('button', {
+        className: 'btn',
+        text: t('resumeNew'),
+        attrs: { type: 'button', 'data-focus-key': 'resume-new' },
+        on: { click: offer.fresh },
+      }),
+    ),
+  );
+}
+
 /** The menu. The form object is kept by the caller, so a redraw (for example a language switch) keeps the choices. */
-export function menuScreen(form: MenuForm, handlers: MenuHandlers): HTMLElement {
+export function menuScreen(form: MenuForm, handlers: MenuHandlers, offer: ResumeOffer | null = null): HTMLElement {
   const error = el('p', { className: 'form-error', attrs: { role: 'alert', id: 'menu-error' } });
   const start = el('button', {
     className: 'btn primary wide',
@@ -169,6 +202,7 @@ export function menuScreen(form: MenuForm, handlers: MenuHandlers): HTMLElement 
       el('p', { className: 'tagline', text: t('tagline') }),
       languageSwitch(),
     ),
+    offer ? resumePanel(offer) : null,
     el(
       'form',
       { className: 'menu-form', on: { submit: (event) => event.preventDefault() } },

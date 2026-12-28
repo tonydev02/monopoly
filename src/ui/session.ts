@@ -29,6 +29,10 @@ export interface SessionOptions {
   readonly pause: (ms: number) => Promise<void>;
   /** Called after every change that the screen should draw again. */
   readonly changed: () => void;
+  /** A game to carry on from (a save), instead of a new one from the seed. */
+  readonly resume?: { readonly state: GameState; readonly notices: readonly Notice[] };
+  /** Called after every action and every dismissed notice, with what a save needs to carry on from here. */
+  readonly persist?: (saved: { readonly state: GameState; readonly notices: readonly Notice[] }) => void;
 }
 
 /** A pause after each bot action: long enough to follow a roll, a move and a purchase. */
@@ -42,7 +46,7 @@ export interface Decider {
 
 /** Something the screen shows to a person as a dialog once the board has finished moving. */
 export type Notice =
-  | { readonly kind: 'card'; readonly player: PlayerId; readonly deck: DeckId; readonly card: Card }
+  | { readonly kind: 'card'; readonly player: PlayerId; readonly deck: DeckId; readonly index: number; readonly card: Card }
   | { readonly kind: 'out'; readonly player: PlayerId };
 
 export function deciderOf(state: GameState): Decider {
@@ -98,6 +102,7 @@ export class Session {
   private version = 0;
   private stopped = false;
   private wake: (() => void) | null = null;
+  private readonly persist: ((saved: { readonly state: GameState; readonly notices: readonly Notice[] }) => void) | undefined;
 
   constructor(options: SessionOptions) {
     this.data = options.data;
@@ -105,16 +110,23 @@ export class Session {
     this.board = options.board;
     this.pause = options.pause;
     this.changed = options.changed;
-    this.state = createGame(options.data, {
-      seed: options.seed,
-      playerCount: options.seats.length,
-      bots: options.seats.map((seat) => seat.bot),
-    });
+    this.persist = options.persist;
+    if (options.resume) {
+      this.state = options.resume.state;
+      this.queuedNotices = [...options.resume.notices];
+    } else {
+      this.state = createGame(options.data, {
+        seed: options.seed,
+        playerCount: options.seats.length,
+        bots: options.seats.map((seat) => seat.bot),
+      });
+    }
     this.view = viewOf(options.data, this.state);
   }
 
   /** Sets the table to the start of the game and starts the turns. */
   start(): void {
+    this.save();
     this.board.sync(this.view);
     this.changed();
     void this.run();
@@ -134,6 +146,11 @@ export class Session {
   /** True while the board is still moving for the last step. */
   get animating(): boolean {
     return this.playbackCount > 0;
+  }
+
+  /** What a save needs to carry on from here: the rules state and the notices not yet dismissed. */
+  get saved(): { readonly state: GameState; readonly notices: readonly Notice[] } {
+    return { state: this.state, notices: this.queuedNotices };
   }
 
   get seatCount(): number {
@@ -170,6 +187,7 @@ export class Session {
   /** Removes the notice on screen, so the next one can show. */
   dismissNotice(): void {
     this.queuedNotices = this.queuedNotices.slice(1);
+    this.save();
     this.changed();
   }
 
@@ -187,10 +205,15 @@ export class Session {
     this.state = outcome.state;
     this.version += 1;
     this.collectNotices(before, outcome.state);
+    this.save();
     this.playEvents(events);
     this.wake?.();
     this.changed();
     return outcome;
+  }
+
+  private save(): void {
+    this.persist?.(this.saved);
   }
 
   private collectNotices(before: GameState, after: GameState): void {
@@ -202,7 +225,7 @@ export class Session {
     const player = before.turn.player;
     if (drawn && !this.isBot(player)) {
       const card = this.data.decks[drawn.deck][drawn.index];
-      if (card) this.queuedNotices.push({ kind: 'card', player, deck: drawn.deck, card });
+      if (card) this.queuedNotices.push({ kind: 'card', player, deck: drawn.deck, index: drawn.index, card });
     }
   }
 
