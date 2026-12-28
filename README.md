@@ -20,6 +20,8 @@ CI runs typecheck, test and build on every push and pull request.
 - `src/rules`: the game rules. Plain TypeScript: no DOM, no Three.js, no packages,
   nothing from the three folders below. `npm run typecheck` and
   `src/rules/boundary.test.ts` enforce this.
+- `src/rules/turn.ts`: `applyAction(data, state, action)` plays one turn step as a pure function over
+  the game state. All randomness comes from the seeded source in the state, so one seed replays one game.
 - `src/rules/game-data.ts`: every space, number and card of the design, as one typed file.
   `validate-game-data.ts` checks a loaded copy of it: board size, known kinds, group references,
   whole-number money, rent levels, deck sizes and duplicate names.

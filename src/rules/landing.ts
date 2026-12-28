@@ -1,0 +1,59 @@
+// What a space does to the player who lands on it (turn step 4): corners (rule 1.9) and fees (rule 1.10).
+// Decks are not handled here: rules 1.10 items 3 and 4 (cards) are a later Issue.
+import type { GameData } from './game-data.ts';
+import { payBank, transfer } from './money.ts';
+import { rentDue } from './rent.ts';
+import { countOwnedBy } from './owned.ts';
+import { getPlayer, getProperty, replacePlayer, type GameState, type RoadTrouble } from './state.ts';
+
+function endMovementWithRoad(state: GameState, road: Exclude<RoadTrouble, 'none'>): GameState {
+  const id = state.turn.player;
+  const player = getPlayer(state, id);
+  const moved = replacePlayer(state, { ...player, road });
+  return { ...moved, turn: { ...moved.turn, movementEnded: true } };
+}
+
+/** Rule 1.10 item 2: 10 tr per property owned plus 10 tr per build level, at most 250 tr. */
+function propertyTaxDue(data: GameData, state: GameState): number {
+  const { count, levels } = countOwnedBy(data, state, state.turn.player);
+  const due = data.propertyTax.perProperty * count + data.propertyTax.perBuildLevel * levels;
+  return Math.min(data.propertyTax.max, due);
+}
+
+function landOnProperty(data: GameData, state: GameState, space: number): GameState {
+  const id = state.turn.player;
+  const property = getProperty(state, space);
+  if (!property) return state;
+  if (property.owner === null) {
+    return { ...state, turn: { ...state.turn, stage: { kind: 'buy', space } } };
+  }
+  if (property.owner === id) return state;
+  const amount = rentDue(data, state, id, space);
+  return amount > 0 ? transfer(state, id, property.owner, amount) : state;
+}
+
+/**
+ * Applies the landing on `space`. When the player must decide whether to buy, the stage becomes
+ * 'buy' and the caller waits for that decision before finishing the turn's steps.
+ */
+export function landOn(data: GameData, state: GameState, space: number): GameState {
+  const entry = data.spaces[space];
+  if (!entry) throw new RangeError(`no space ${space}`);
+  const id = state.turn.player;
+  switch (entry.kind) {
+    case 'corner':
+      if (entry.corner === 'traffic-jam') return endMovementWithRoad(state, 'jam');
+      if (entry.corner === 'mountain-pass') return endMovementWithRoad(state, 'pass');
+      return state;
+    case 'fee':
+      return entry.fee === 'toll'
+        ? payBank(state, id, data.tollFee)
+        : payBank(state, id, propertyTaxDue(data, state));
+    case 'deck':
+      return state;
+    case 'street':
+    case 'station':
+    case 'market':
+      return landOnProperty(data, state, space);
+  }
+}
