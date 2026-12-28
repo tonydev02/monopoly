@@ -1,0 +1,347 @@
+// The pieces on the board: tokens, dice, buildings and the calendar. Every change comes in as a BoardEvent (view.ts):
+// `play` animates it, `sync` sets a whole view at once. Tokens and buildings are placed with layout.ts.
+import {
+  BoxGeometry,
+  CircleGeometry,
+  Color,
+  Group,
+  InstancedMesh,
+  Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  Quaternion,
+  Vector3,
+} from 'three';
+import type { Group as CityGroup, Space } from '../rules/game-data.ts';
+import { KIND_BY_LEVEL, buildingGeometry, type BuildKind } from './buildings.ts';
+import { CALENDAR_SIZE, CALENDAR_SPOT, DICE_SPOTS, decorGeometry } from './centre.ts';
+import { buildingAnchor, nameDirection, tokenSlot, type Point } from './layout.ts';
+import { easeInOut, easeOutBack, type Motion } from './motion.ts';
+import { TUBE_PASTELS } from './palette.ts';
+import { dieGeometry, restingOrientation, TOKEN_KINDS, tokenGeometry } from './pieces.ts';
+import type { BoardEvent, BoardView } from './view.ts';
+
+const HOP_MS = 200;
+const HOP_HEIGHT = 0.2;
+const TUMBLE_MS = 900;
+const POP_MS = 360;
+const SINK_MS = 280;
+const TOKEN_Y = 0.02;
+const DIE_Y = 0.02;
+const SHADOW_Y = 0.026;
+const SHADOW_OPACITY = 0.2;
+const TOKEN_SHADOW_RADIUS = 0.1;
+const DIE_SHADOW_RADIUS = 0.14;
+const SEATS = 4;
+const DICE = 2;
+const SPACE_COUNT = 36;
+
+export interface TableDeps {
+  readonly motion: Motion;
+  /** Asks for a frame: the table calls this whenever it changes something on screen. */
+  readonly request: () => void;
+  /** The calendar's face: its material, and a repaint when the round changes. */
+  readonly calendar: { readonly material: Material; paint(round: number, tet: boolean): void };
+  readonly spaces: readonly Space[];
+  readonly groups: readonly CityGroup[];
+}
+
+/** Scratch objects, reused so a frame does not allocate. */
+const scratchPosition = new Vector3();
+const scratchQuaternion = new Quaternion();
+const scratchScale = new Vector3();
+const scratchMatrix = new Matrix4();
+const UP = new Vector3(0, 1, 0);
+
+export class Table {
+  /** Everything on the table; add it to the scene once. */
+  readonly group = new Group();
+
+  private readonly deps: TableDeps;
+  private readonly pieces: Material;
+  private readonly tokens: Mesh[] = [];
+  private readonly tokenSpace: (number | null)[] = [null, null, null, null];
+  private readonly dice: Mesh[] = [];
+  private diceShown: number[] | null = null;
+  private readonly shadows: InstancedMesh;
+  private readonly buildings: Record<BuildKind, InstancedMesh>;
+  /** The slot in each building mesh for each street, and the street's current build level and scale. */
+  private readonly slotOf = new Map<number, number>();
+  private readonly levels: number[] = new Array<number>(SPACE_COUNT).fill(0);
+  private readonly calendar: Mesh;
+  private round = 1;
+  private tet = false;
+
+  constructor(deps: TableDeps) {
+    this.deps = deps;
+    this.pieces = new MeshLambertMaterial({ vertexColors: true });
+
+    this.group.add(new Mesh(decorGeometry(deps.spaces), this.pieces));
+
+    TOKEN_KINDS.forEach((kind) => {
+      const mesh = new Mesh(tokenGeometry(kind), this.pieces);
+      mesh.visible = false;
+      this.tokens.push(mesh);
+      this.group.add(mesh);
+    });
+
+    for (let i = 0; i < DICE; i++) {
+      const mesh = new Mesh(dieGeometry(), this.pieces);
+      const spot = DICE_SPOTS[i]!;
+      mesh.position.set(spot.x, DIE_Y, spot.z);
+      this.dice.push(mesh);
+      this.group.add(mesh);
+    }
+
+    // One soft shadow blob per token and per die, in one draw call, instead of real-time shadows.
+    const blob = new CircleGeometry(1, 14);
+    blob.rotateX(-Math.PI / 2);
+    this.shadows = new InstancedMesh(
+      blob,
+      new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: SHADOW_OPACITY, depthWrite: false }),
+      SEATS + DICE,
+    );
+    this.shadows.frustumCulled = false;
+    for (let i = 0; i < SEATS + DICE; i++) this.shadows.setMatrixAt(i, new Matrix4().makeScale(0, 0, 0));
+    this.group.add(this.shadows);
+
+    const streets = deps.spaces.flatMap((space, index) => (space.kind === 'street' ? [index] : []));
+    streets.forEach((space, slot) => {
+      this.slotOf.set(space, slot);
+    });
+    this.buildings = {
+      quan: this.buildingMesh('quan', streets.length),
+      'tube-2': this.buildingMesh('tube-2', streets.length),
+      'tube-4': this.buildingMesh('tube-4', streets.length),
+      hotel: this.buildingMesh('hotel', streets.length),
+    };
+    // Instance colours: a quán's parasol takes its city colour; a tube house takes a pastel chosen by its space.
+    streets.forEach((space, slot) => {
+      const street = deps.spaces[space];
+      if (street?.kind !== 'street') return;
+      const city = deps.groups.find((group) => group.id === street.group);
+      if (!city) throw new Error(`street ${street.name} names an unknown group`);
+      this.buildings.quan.setColorAt(slot, new Color(city.colour));
+      const pastel = new Color(TUBE_PASTELS[space % TUBE_PASTELS.length]!);
+      this.buildings['tube-2'].setColorAt(slot, pastel);
+      this.buildings['tube-4'].setColorAt(slot, pastel);
+    });
+
+    this.calendar = new Mesh(new BoxGeometry(CALENDAR_SIZE.width, 0.03, CALENDAR_SIZE.depth), deps.calendar.material);
+    this.calendar.position.set(CALENDAR_SPOT.x, 0.06 + 0.015, CALENDAR_SPOT.z);
+    this.group.add(this.calendar);
+    deps.calendar.paint(this.round, this.tet);
+    this.group.add(...Object.values(this.buildings));
+  }
+
+  /** The table's current state, in the same form the rules give it. Used by the tests and by the demo. */
+  snapshot(): BoardView {
+    return {
+      tokens: [...this.tokenSpace],
+      levels: [...this.levels],
+      dice: this.diceShown ? [...this.diceShown] : null,
+      round: this.round,
+      tet: this.tet,
+    };
+  }
+
+  /** Sets the whole table to a view at once, without animation. */
+  sync(view: BoardView): void {
+    view.tokens.forEach((space, seat) => {
+      if (seat < SEATS) this.placeToken(seat, space);
+    });
+    view.levels.forEach((level, space) => {
+      if (this.slotOf.has(space)) this.setLevelNow(space, level);
+    });
+    this.diceShown = view.dice ? [...view.dice] : null;
+    this.showDiceAtRest(this.diceShown ?? [1, 1]);
+    this.round = view.round;
+    this.tet = view.tet;
+    this.deps.calendar.paint(this.round, this.tet);
+    this.deps.request();
+  }
+
+  /** Plays one event: the piece it names moves or changes, and the returned promise resolves when that is done. */
+  play(event: BoardEvent): Promise<void> {
+    switch (event.kind) {
+      case 'roll':
+        this.diceShown = [...event.dice];
+        return this.tumble(event.dice);
+      case 'move':
+        return this.walk(event.seat, event.path);
+      case 'build':
+        return this.changeLevel(event.space, event.level);
+      case 'out':
+        return this.leave(event.seat);
+      case 'round':
+        this.round = event.round;
+        this.tet = event.tet;
+        this.deps.calendar.paint(this.round, this.tet);
+        this.deps.request();
+        return Promise.resolve();
+      case 'end':
+        return Promise.resolve();
+    }
+  }
+
+  /** Sets every street to one build level at once, without animation. Used for the budget measurement and for screenshots. */
+  fillStreets(level: number): void {
+    for (const space of this.slotOf.keys()) this.setLevelNow(space, level);
+    this.deps.request();
+  }
+
+  private buildingMesh(kind: BuildKind, capacity: number): InstancedMesh {
+    const mesh = new InstancedMesh(buildingGeometry(kind), this.pieces, capacity);
+    for (let slot = 0; slot < capacity; slot++) mesh.setMatrixAt(slot, new Matrix4().makeScale(0, 0, 0));
+    return mesh;
+  }
+
+  private placeToken(seat: number, space: number | null): void {
+    const token = this.tokens[seat]!;
+    this.tokenSpace[seat] = space;
+    token.visible = space !== null;
+    if (space !== null) {
+      const at = tokenSlot(space, seat);
+      token.position.set(at.x, TOKEN_Y, at.z);
+    }
+    this.writeShadow(seat, space === null ? null : tokenSlot(space, seat), TOKEN_SHADOW_RADIUS, 1);
+  }
+
+  private walk(seat: number, path: readonly number[]): Promise<void> {
+    const first = path[0];
+    if (this.tokenSpace[seat] === null && first !== undefined) this.placeToken(seat, first);
+    return path.reduce<Promise<void>>(
+      (before, space) =>
+        before.then(() => {
+          const token = this.tokens[seat]!;
+          const from = { x: token.position.x, z: token.position.z };
+          const to = tokenSlot(space, seat);
+          token.visible = true;
+          this.tokenSpace[seat] = space;
+          return this.deps.motion.play(HOP_MS, (progress) => {
+            const t = easeInOut(progress);
+            const hop = 4 * progress * (1 - progress);
+            this.placeTokenAt(seat, lerp(from, to, t), hop * HOP_HEIGHT);
+          });
+        }),
+      Promise.resolve(),
+    );
+  }
+
+  private placeTokenAt(seat: number, at: Point, lift: number): void {
+    const token = this.tokens[seat]!;
+    token.position.set(at.x, TOKEN_Y + lift, at.z);
+    this.writeShadow(seat, at, TOKEN_SHADOW_RADIUS, 1);
+    this.deps.request();
+  }
+
+  private leave(seat: number): Promise<void> {
+    const token = this.tokens[seat]!;
+    const space = this.tokenSpace[seat] ?? null;
+    this.tokenSpace[seat] = null;
+    const at = space === null ? null : tokenSlot(space, seat);
+    return this.deps.motion.play(SINK_MS, (progress) => {
+      const scale = 1 - easeInOut(progress);
+      token.scale.setScalar(Math.max(scale, 0.0001));
+      if (at) this.writeShadow(seat, at, TOKEN_SHADOW_RADIUS, scale);
+      if (progress >= 1) {
+        token.visible = false;
+        token.scale.setScalar(1);
+        this.writeShadow(seat, null, TOKEN_SHADOW_RADIUS, 1);
+      }
+      this.deps.request();
+    });
+  }
+
+  private tumble(dice: readonly number[]): Promise<void> {
+    const yaws = dice.map(() => Math.random() * Math.PI * 2);
+    const spins = dice.map(() => new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize());
+    const starts = dice.map(() => Math.random() * 6 * Math.PI + 4 * Math.PI);
+    return this.deps.motion.play(TUMBLE_MS, (progress) => {
+      const settle = easeInOut(progress);
+      dice.forEach((value, i) => {
+        const mesh = this.dice[i];
+        const spot = DICE_SPOTS[i];
+        if (!mesh || !spot) return;
+        const spin = scratchQuaternion.setFromAxisAngle(spins[i]!, starts[i]! * (1 - settle));
+        mesh.quaternion.copy(restingOrientation(value, yaws[i]!)).multiply(spin);
+        mesh.position.set(spot.x, DIE_Y + Math.sin(Math.PI * progress) * 0.25 * (1 - progress), spot.z);
+        this.writeShadow(SEATS + i, spot, DIE_SHADOW_RADIUS, 1);
+      });
+      this.deps.request();
+    });
+  }
+
+  private showDiceAtRest(values: readonly number[]): void {
+    values.forEach((value, i) => {
+      const mesh = this.dice[i];
+      const spot = DICE_SPOTS[i];
+      if (!mesh || !spot) return;
+      mesh.quaternion.copy(restingOrientation(value));
+      mesh.position.set(spot.x, DIE_Y, spot.z);
+      this.writeShadow(SEATS + i, spot, DIE_SHADOW_RADIUS, 1);
+    });
+  }
+
+  private changeLevel(space: number, level: number): Promise<void> {
+    const before = this.levels[space] ?? 0;
+    const kind = KIND_BY_LEVEL[level];
+    if (before === level) return Promise.resolve();
+    if (!kind || !this.slotOf.has(space)) {
+      this.setLevelNow(space, level, 0);
+      return Promise.resolve();
+    }
+    // A new building pops up with a small bounce, starting from nothing; any old one is hidden at once.
+    this.setLevelNow(space, level, 0);
+    return this.deps.motion.play(POP_MS, (progress) => {
+      this.writeBuilding(space, kind, easeOutBack(progress));
+      this.deps.request();
+    });
+  }
+
+  /** Sets a street's level, hiding the building it had and showing the one for `level` at `scale` (1 is full size). */
+  private setLevelNow(space: number, level: number, scale = 1): void {
+    if (!this.slotOf.has(space)) return;
+    const previous = KIND_BY_LEVEL[this.levels[space] ?? 0];
+    this.levels[space] = level;
+    const kind = KIND_BY_LEVEL[level];
+    if (previous && previous !== kind) this.writeBuilding(space, previous, 0);
+    if (kind) this.writeBuilding(space, kind, scale);
+    this.deps.request();
+  }
+
+  /** Writes one street's building into its kind's instance matrix, at a scale (0 hides it). */
+  private writeBuilding(space: number, kind: BuildKind, scale: number): void {
+    const slot = this.slotOf.get(space);
+    if (slot === undefined) return;
+    const anchor = buildingAnchor(space);
+    // The front (+z of the building) faces the side the name is on, so the facade reads from the camera.
+    const facing = nameDirection(space);
+    scratchPosition.set(anchor.x, DIE_Y, anchor.z);
+    scratchQuaternion.setFromAxisAngle(UP, Math.atan2(facing.x, facing.z));
+    scratchScale.setScalar(scale);
+    scratchMatrix.compose(scratchPosition, scratchQuaternion, scratchScale);
+    const mesh = this.buildings[kind];
+    mesh.setMatrixAt(slot, scratchMatrix);
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private writeShadow(index: number, at: Point | null, radius: number, scale: number): void {
+    if (!at) {
+      this.shadows.setMatrixAt(index, scratchMatrix.makeScale(0, 0, 0));
+    } else {
+      scratchPosition.set(at.x, SHADOW_Y, at.z);
+      scratchQuaternion.identity();
+      scratchScale.setScalar(radius * scale);
+      this.shadows.setMatrixAt(index, scratchMatrix.compose(scratchPosition, scratchQuaternion, scratchScale));
+    }
+    this.shadows.instanceMatrix.needsUpdate = true;
+  }
+}
+
+function lerp(from: Point, to: Point, t: number): Point {
+  return { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t };
+}
+
