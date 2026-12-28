@@ -16,6 +16,13 @@ Needs Node 24 or newer.
     npm run measure:board  # builds, serves dist/ and measures the board in headless Chromium (Playwright);
                            # writes screenshots and measurements.json to /tmp (design section 5.2)
 
+Open `index.html` through `npm run dev` with query flags:
+
+    ?demo              plays a seeded bot-vs-bot game on the board from start to end (bots are from src/sim)
+    ?demo&seed=7       another game (default seed 1)
+    ?demo&speed=4      faster (default 2); ?demo&skipTo=12 plays to round 12 without animation first
+    ?measure           exposes the stage as window.phoPhuong for the measurement and screenshot scripts
+
 CI runs typecheck, test and build on every push and pull request.
 
 ## Layout
@@ -30,8 +37,15 @@ CI runs typecheck, test and build on every push and pull request.
   whole-number money, rent levels, deck sizes and duplicate names.
 - `src/sim`: headless bot-vs-bot simulator used to balance the numbers. `bot.ts` is the baseline bot,
   `game.ts` plays one game and books its money, `report.ts` checks the seven measures of design section 4.
-- `src/render`: the 3D scene. The only folder that imports Three.js. `layout.ts` places the 36 spaces on a 10 x 10 grid;
-  `board-geometry.ts` builds the one board mesh from `GAME_DATA`; `labels.ts` paints the Vietnamese names onto one canvas.
+- `src/render`: the 3D scene. The only folder that imports Three.js. `layout.ts` places the 36 spaces on a 10 x 10 grid
+  and the pieces, buildings and names on each tile; `board-geometry.ts` builds the one board mesh from `GAME_DATA`;
+  `labels.ts` paints the Vietnamese names onto one canvas. `pieces.ts` (tokens, dice), `buildings.ts` (quán, tube houses,
+  hotels, drawn instanced), `centre.ts` (coastline relief, decks, corner props, calendar) are built in code with vertex colours.
+  `table.ts` holds the pieces and plays `BoardView` events on them; `motion.ts` runs the animations, which draw only while
+  something moves and end at once under reduced motion.
+- `src/demo`: the demo. `events.ts` derives the events (dice, moves, buildings, leavers, round, end) by comparing rules
+  states before and after each action, since the rules module emits none; `demo.ts` plays a bot game through them.
+  `events.test.ts` checks that the table follows the rules state after every event.
 - `src/ui`: menus and HUD in plain DOM and CSS.
 
 Three.js is the only runtime dependency; there is no UI framework.

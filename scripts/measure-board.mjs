@@ -125,7 +125,8 @@ async function measureViewport(browserArgs, viewport) {
     const stage = window.phoPhuong;
     const { renderer, scene, camera } = stage;
     renderer.render(scene, camera);
-    const info = renderer.info;
+    const startDrawCalls = renderer.info.render.calls;
+    const startTriangles = renderer.info.render.triangles;
     let texture = null;
     let meshes = 0;
     scene.traverse((object) => {
@@ -149,6 +150,11 @@ async function measureViewport(browserArgs, viewport) {
       return { name: sample.name, expectHex: sample.expectHex, rgb: [r, g, b] };
     });
 
+    // The budget rows are read with every street at level 4 (design section 5.2): the heaviest the board can show.
+    stage.table.fillStreets(4);
+    renderer.render(scene, camera);
+    const info = renderer.info;
+
     // Average CPU-side cost of a frame; finish() waits for the software GL queue, so it is not GPU time on real hardware.
     const frames = 60;
     const started = performance.now();
@@ -157,6 +163,8 @@ async function measureViewport(browserArgs, viewport) {
     const msPerFrame = (performance.now() - started) / frames;
 
     return {
+      startDrawCalls,
+      startTriangles,
       drawCalls: info.render.calls,
       triangles: info.render.triangles,
       geometries: info.memory.geometries,
@@ -227,7 +235,8 @@ console.log(`script (bytes): raw ${downloads.script.raw}, gzip ${downloads.scrip
 for (const result of results) {
   console.log(`\n${result.viewport.name}`);
   console.log(`  time to board: median ${result.timeToBoardMs.median} ms, runs ${result.timeToBoardMs.runs.join(', ')}`);
-  console.log(`  draw calls ${result.drawCalls}, triangles ${result.triangles}, meshes ${result.meshes}`);
+  console.log(`  start position: draw calls ${result.startDrawCalls}, triangles ${result.startTriangles}`);
+  console.log(`  every street at level 4: draw calls ${result.drawCalls}, triangles ${result.triangles}, meshes ${result.meshes}`);
   console.log(`  geometries ${result.geometries}, textures ${result.textures}, programs ${result.programs}`);
   console.log(`  label texture ${result.texture?.width}x${result.texture?.height}`);
   console.log(`  cpu ms per frame (software GL) ${result.msPerFrame.toFixed(2)}`);
