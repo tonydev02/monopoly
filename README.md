@@ -20,6 +20,9 @@ CI runs typecheck, test and build on every push and pull request.
 - `src/rules`: the game rules. Plain TypeScript: no DOM, no Three.js, no packages,
   nothing from the three folders below. `npm run typecheck` and
   `src/rules/boundary.test.ts` enforce this.
+- `src/rules/game-data.ts`: every space, number and card of the design, as one typed file.
+  `validate-game-data.ts` checks a loaded copy of it: board size, known kinds, group references,
+  whole-number money, rent levels, deck sizes and duplicate names.
 - `src/sim`: headless bot-vs-bot simulator used to balance the numbers.
 - `src/render`: the 3D scene. The only folder that imports Three.js.
 - `src/ui`: menus and HUD in plain DOM and CSS.
