@@ -34,6 +34,12 @@ async function main(): Promise<void> {
   process.stdout.write(renderReport(report, seedNote));
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   process.stderr.write(`simulated ${count} games on ${threads} threads in ${seconds} s\n`);
+  // A measure outside its target fails the run, so CI can gate on the balance (design section 4).
+  const outside = report.verdicts.filter((verdict) => !verdict.inside).map((verdict) => verdict.measure);
+  if (outside.length > 0) {
+    process.stderr.write(`outside target: ${outside.join('; ')}\n`);
+    process.exitCode = 1;
+  }
 }
 
 /** `--games N` plays fewer games for a quick look; the report itself is for the full count. */
