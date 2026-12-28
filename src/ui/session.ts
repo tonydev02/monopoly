@@ -162,6 +162,11 @@ export class Session {
     return this.animating ? null : (this.queuedNotices[0] ?? null);
   }
 
+  /** True while the notice is still waiting to be dismissed, even when the board is moving. */
+  isQueued(notice: Notice): boolean {
+    return this.queuedNotices.includes(notice);
+  }
+
   /** Removes the notice on screen, so the next one can show. */
   dismissNotice(): void {
     this.queuedNotices = this.queuedNotices.slice(1);

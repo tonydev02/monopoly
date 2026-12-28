@@ -1,7 +1,5 @@
-// Menus and HUD in plain DOM and CSS; no UI framework.
+// Menus, the player panel, the action bar and the dialogs: plain DOM and CSS over the canvas. Rules are not here:
+// the screen reads the session (session.ts) and sends it actions.
+import './ui.css';
 
-export function mountUi(root: HTMLElement): void {
-  const title = document.createElement('h1');
-  title.textContent = 'Phố Phường';
-  root.append(title);
-}
+export { mountApp as mountUi, type App, type AppOptions, type BoardPort } from './app.ts';
