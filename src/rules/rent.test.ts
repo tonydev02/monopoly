@@ -129,10 +129,19 @@ describe('1.4 rent', () => {
     expect(rentDue(GAME_DATA, state, visitor, 4)).toBe(25);
   });
 
-  it('1.4.6 a visitor who cannot pay the rent goes into debt, to be handled by rule 1.11', () => {
-    const { state: start, visitor } = scene({ 4: 1 });
+  it('1.4.6 a visitor who cannot pay the rent, even by selling and mortgaging, goes out (rule 1.11)', () => {
+    const { state: start, visitor, owner } = scene({ 4: 1 });
     const state = withPlayer(start, visitor, { position: 0, cash: 10 });
     const after = expectOk(playDice(GAME_DATA, state, [1, 3]));
-    expect(getPlayer(after, visitor).cash).toBe(10 - 25);
+    expect(getPlayer(after, visitor).out).toBe(true);
+    expect(getPlayer(after, owner).cash).toBe(1500 + 10);
+  });
+
+  it('1.4.6 a visitor who owes rent they can cover by mortgaging is in debt until they raise it', () => {
+    const { state: start, visitor } = scene({ 4: 1, 7: 0 });
+    const state = withPlayer(start, visitor, { position: 0, cash: 10 });
+    const after = expectOk(playDice(GAME_DATA, state, [1, 3]));
+    expect(after.charges).toHaveLength(1);
+    expect(getPlayer(after, visitor).cash).toBe(10);
   });
 });

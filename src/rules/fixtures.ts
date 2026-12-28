@@ -2,6 +2,8 @@
 import { GAME_DATA } from './game-data.ts';
 import {
   createGame,
+  getPlayer,
+  type Charge,
   type GameState,
   type Outcome,
   type Player,
@@ -10,6 +12,7 @@ import {
   type Stage,
   type TurnState,
 } from './state.ts';
+import type { Action } from './turn.ts';
 
 export function newGame(playerCount = 2, seed = 1): GameState {
   return createGame(GAME_DATA, { seed, playerCount });
@@ -53,4 +56,51 @@ export function withStage(state: GameState, stage: Stage): GameState {
 
 export function withRound(state: GameState, round: number): GameState {
   return { ...state, round };
+}
+
+/** Adds one payment the player owes, as if a rule had just charged it. */
+export function withCharge(state: GameState, charge: Charge): GameState {
+  return { ...state, charges: [...state.charges, charge] };
+}
+
+/**
+ * A simple policy that always makes a legal choice, so whole games can be played through the rules.
+ * It pays debts by autoLiquidate, buys what it can afford, and ends each turn.
+ */
+export function chooseAction(state: GameState): Action {
+  if (state.charges.length > 0) return { type: 'autoLiquidate' };
+  const stage = state.turn.stage;
+  const me = getPlayer(state, state.turn.player);
+  switch (stage.kind) {
+    case 'road':
+      return me.road === 'jam'
+        ? { type: 'road', choice: me.cash >= 50 ? 'xe-om' : 'lose-roll' }
+        : { type: 'road', choice: 'take-pass' };
+    case 'roll':
+      return { type: 'roll' };
+    case 'buy': {
+      const entry = GAME_DATA.spaces[stage.space];
+      const price = entry && 'price' in entry ? entry.price : 0;
+      return me.cash >= price ? { type: 'buy' } : { type: 'decline' };
+    }
+    case 'auction': {
+      const { auction } = stage;
+      const minimum = auction.high
+        ? auction.high.amount + GAME_DATA.auction.minimumRaise
+        : Math.ceil((spacePrice(auction.space) * GAME_DATA.auction.openingBidPercent) / 100);
+      const caller = getPlayer(state, auction.caller);
+      return auction.high === null && caller.cash >= minimum
+        ? { type: 'bid', amount: minimum }
+        : { type: 'passBid' };
+    }
+    case 'after':
+      return { type: 'endTurn' };
+    default:
+      throw new Error(`the policy has no action for the ${stage.kind} stage`);
+  }
+}
+
+function spacePrice(space: number): number {
+  const entry = GAME_DATA.spaces[space];
+  return entry && 'price' in entry ? entry.price : 0;
 }

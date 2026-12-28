@@ -51,7 +51,24 @@ export type Stage =
   | { readonly kind: 'roll'; readonly dice: 1 | 2 }
   | { readonly kind: 'buy'; readonly space: number }
   | { readonly kind: 'auction'; readonly auction: Auction }
+  /** A step is being carried out. `next` is the stage to enter when its payments are settled (null: finish the dice steps). */
+  | { readonly kind: 'resolving'; readonly next: { readonly kind: 'roll'; readonly dice: 1 | 2 } | null }
   | { readonly kind: 'after' };
+
+/** A payment owed: to another player, or to the bank (`to: 'bank'`). Charges are settled in order (rule 1.11). */
+export interface Charge {
+  readonly from: PlayerId;
+  readonly to: PlayerId | 'bank';
+  readonly amount: number;
+  /** Rent can be cancelled by a kept card while in debt (rule 3.5, Khách quen). */
+  readonly kind: 'rent' | 'other';
+}
+
+/** How the game ended (rule 1.12). */
+export interface Result {
+  readonly winner: PlayerId;
+  readonly reason: 'last-standing' | 'round-cap';
+}
 
 export interface TurnState {
   readonly player: PlayerId;
@@ -67,6 +84,10 @@ export interface GameState {
   readonly random: RandomState;
   /** Both card decks, shuffled at setup (rule 1.1 item 4). */
   readonly decks: Readonly<Record<DeckId, DeckPiles>>;
+  /** Payments still owed, in order. While any is owed the player is in debt (rule 1.11). */
+  readonly charges: readonly Charge[];
+  /** Set when the game is over (rule 1.12); no action is accepted after that. */
+  readonly result: Result | null;
   /** Starts at 1. A round ends when every player has had one turn. */
   readonly round: number;
   /** Play order: seats[0] plays first, then clockwise through the array. */
@@ -159,6 +180,8 @@ export function createGame(data: GameData, options: CreateOptions): GameState {
   return {
     random,
     decks,
+    charges: [],
+    result: null,
     round: 1,
     seats: seating.value,
     seatIndex: 0,
@@ -168,16 +191,38 @@ export function createGame(data: GameData, options: CreateOptions): GameState {
   };
 }
 
-/** Moves on to the next seat, starting its turn. Called only after the turn has ended. */
+/**
+ * Moves on to the next seat that is still in the game, starting its turn. A round ends when play
+ * passes the last seat, so a player who went out is skipped without starting a round.
+ */
 export function startNextTurn(state: GameState): GameState {
-  const nextIndex = (state.seatIndex + 1) % state.seats.length;
-  const wrapped = nextIndex === 0;
-  const nextPlayer = getPlayer(state, state.seats[nextIndex] ?? 0);
+  const count = state.seats.length;
+  let index = state.seatIndex;
+  let wrapped = false;
+  let steps = 0;
+  do {
+    if (++steps > count) throw new RangeError('no player is left to take a turn');
+    index += 1;
+    if (index >= count) {
+      index -= count;
+      wrapped = true;
+    }
+  } while (getPlayer(state, state.seats[index] ?? 0).out);
+  const nextPlayer = getPlayer(state, state.seats[index] ?? 0);
   return {
     ...state,
-    seatIndex: nextIndex,
+    seatIndex: index,
     round: wrapped ? state.round + 1 : state.round,
     turn: newTurn(nextPlayer),
+  };
+}
+
+/** Puts a kept card on its deck's discard pile. */
+export function discardCard(state: GameState, card: KeptCard): GameState {
+  const piles = state.decks[card.deck];
+  return {
+    ...state,
+    decks: { ...state.decks, [card.deck]: { ...piles, discard: [...piles.discard, card.index] } },
   };
 }
 

@@ -1,7 +1,8 @@
 // What a space does to the player who lands on it (turn step 4): corners (rule 1.9) and fees (rule 1.10).
+// Rent and fees are owed as charges, so a player who cannot pay goes into debt (rule 1.11).
 // Decks are not handled here: rules 1.10 items 3 and 4 (cards) are a later Issue.
 import type { GameData } from './game-data.ts';
-import { payBank, transfer } from './money.ts';
+import { addCharge } from './money.ts';
 import { rentDue } from './rent.ts';
 import { countOwnedBy } from './owned.ts';
 import { getPlayer, getProperty, replacePlayer, type GameState, type RoadTrouble } from './state.ts';
@@ -20,6 +21,10 @@ function propertyTaxDue(data: GameData, state: GameState): number {
   return Math.min(data.propertyTax.max, due);
 }
 
+function chargeBank(state: GameState, amount: number): GameState {
+  return amount > 0 ? addCharge(state, { from: state.turn.player, to: 'bank', amount, kind: 'other' }) : state;
+}
+
 function landOnProperty(data: GameData, state: GameState, space: number): GameState {
   const id = state.turn.player;
   const property = getProperty(state, space);
@@ -29,7 +34,9 @@ function landOnProperty(data: GameData, state: GameState, space: number): GameSt
   }
   if (property.owner === id) return state;
   const amount = rentDue(data, state, id, space);
-  return amount > 0 ? transfer(state, id, property.owner, amount) : state;
+  return amount > 0
+    ? addCharge(state, { from: id, to: property.owner, amount, kind: 'rent' })
+    : state;
 }
 
 /**
@@ -39,16 +46,13 @@ function landOnProperty(data: GameData, state: GameState, space: number): GameSt
 export function landOn(data: GameData, state: GameState, space: number): GameState {
   const entry = data.spaces[space];
   if (!entry) throw new RangeError(`no space ${space}`);
-  const id = state.turn.player;
   switch (entry.kind) {
     case 'corner':
       if (entry.corner === 'traffic-jam') return endMovementWithRoad(state, 'jam');
       if (entry.corner === 'mountain-pass') return endMovementWithRoad(state, 'pass');
       return state;
     case 'fee':
-      return entry.fee === 'toll'
-        ? payBank(state, id, data.tollFee)
-        : payBank(state, id, propertyTaxDue(data, state));
+      return chargeBank(state, entry.fee === 'toll' ? data.tollFee : propertyTaxDue(data, state));
     case 'deck':
       return state;
     case 'street':
