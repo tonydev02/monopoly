@@ -81,8 +81,26 @@ describe('the buildings', () => {
     expect(triangleCount(geometry)).toBeLessThan(BUILDING_TRIANGLES);
     geometry.computeBoundingBox();
     const box = new Box3().copy(geometry.boundingBox!);
-    expect(box.max.x - box.min.x).toBeLessThanOrEqual(0.34);
-    expect(box.max.z - box.min.z).toBeLessThanOrEqual(0.28);
+    // A tile's building footprint is 0.3 by 0.26 (layout.ts). A quán's parasol overhangs its stools, high above them.
+    expect(box.max.x - box.min.x).toBeLessThanOrEqual(0.42);
+    expect(box.max.z - box.min.z).toBeLessThanOrEqual(0.4);
+  });
+
+  it('a four-floor tube house is about one tile high and clearly taller than it is wide', () => {
+    const geometry = buildingGeometry('tube-4');
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox!;
+    const height = box.max.y;
+    const width = box.max.x - box.min.x;
+    expect(height).toBeGreaterThanOrEqual(0.9);
+    expect(height).toBeLessThanOrEqual(1.05);
+    expect(height / width).toBeGreaterThan(2.5);
+  });
+
+  it('a hotel stands taller than a tile', () => {
+    const geometry = buildingGeometry('hotel');
+    geometry.computeBoundingBox();
+    expect(geometry.boundingBox!.max.y).toBeGreaterThan(1.2);
   });
 
   it('grows in height from a quán to a hotel', () => {

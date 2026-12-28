@@ -22,13 +22,14 @@ import { centringOffset, fitDistance } from './framing.ts';
 import { Motion } from './motion.ts';
 import { PAPER } from './palette.ts';
 import { Table } from './table.ts';
+import { tableSurface } from './surface.ts';
 
 const FOV_DEGREES = 35;
 /** Default view: 40 degrees above the board, from the bottom edge (lower than before, so buildings show their height). */
 const ELEVATION_RADIANS = (40 * Math.PI) / 180;
 const ZOOM_IN_LIMIT = 0.4;
 const ZOOM_OUT_LIMIT = 1.6;
-const CALENDAR_PX = { width: 256, height: 160 } as const;
+const CALENDAR_PX = { width: 400, height: 240 } as const;
 
 export interface StageOptions {
   /** Under reduced motion every animation ends at once. */
@@ -63,10 +64,14 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   board.updateMatrix();
   scene.add(board);
 
-  scene.add(new HemisphereLight(0xffffff, 0xd8c7a3, 2.0));
-  const sun = new DirectionalLight(0xffffff, 1.375);
-  sun.position.set(3, 10, 6);
-  scene.add(sun);
+  // Lights, no real-time shadows (design section 5.2): a sky and ground hemisphere, a warm key from the front right and a
+  // cool fill from the back left. The key and the fill make the tops and the upright faces read apart.
+  scene.add(new HemisphereLight(0xffffff, 0xd8c7a3, 1.9));
+  const key = new DirectionalLight(0xfff1dc, 1.3);
+  key.position.set(3, 10, 6);
+  const fill = new DirectionalLight(0xc9dde8, 0.4);
+  fill.position.set(-7, 6, -5);
+  scene.add(key, fill, tableSurface());
 
   let pending = false;
   let firstFrameDone = false;

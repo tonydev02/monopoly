@@ -11,6 +11,7 @@ const geometry = buildBoardGeometry(GAME_DATA.spaces, GAME_DATA.groups);
 const positions = geometry.getAttribute('position');
 const uvs = geometry.getAttribute('uv');
 const colours = geometry.getAttribute('color');
+const normals = geometry.getAttribute('normal');
 const tiles = geometry.getAttribute('tile');
 const vertexCount = positions.count;
 
@@ -72,6 +73,8 @@ describe('the board mesh', () => {
       const strips = new Set<string>();
       for (let v = 0; v < vertexCount; v++) {
         if (tiles.getX(v) !== index) continue;
+        // Only the flat top of a tile (its label and strip) is a surface; its walls face sideways.
+        if (normals.getY(v) < 0.5) continue;
         const isWhite = colours.getX(v) === 1 && colours.getY(v) === 1 && colours.getZ(v) === 1;
         if (!isWhite) strips.add(`${colours.getX(v)},${colours.getY(v)},${colours.getZ(v)}`);
       }

@@ -13,6 +13,8 @@
 
 /** The gap left between neighbouring tiles, and the tile's half-width without it. */
 export const TILE_GAP = 0.06;
+/** The height of a tile's top above the board's frame: a tile is inlaid, so its walls show from the camera. */
+export const TILE_TOP = 0.04;
 export const TILE_HALF = (1 - TILE_GAP) / 2;
 export const TILE_SIZE = 2 * TILE_HALF;
 
@@ -162,6 +164,8 @@ interface Bands {
   readonly nameDepth: number;
   readonly pieceAt: number;
   readonly pieceDepth: number;
+  /** Distance between the two seat rows on the piece band. */
+  readonly rowStep: number;
 }
 
 /**
@@ -169,8 +173,8 @@ interface Bands {
  * On the top row the strip is on the name's side, so the name takes the band next to it and the pieces go outward.
  */
 const STREET_BANDS: Readonly<Record<'name-outer' | 'name-inner', Bands>> = {
-  'name-outer': { nameAt: 0.26, nameDepth: 0.4, pieceAt: 0.17, pieceDepth: 0.4 },
-  'name-inner': { nameAt: 0.13, nameDepth: 0.36, pieceAt: 0.25, pieceDepth: 0.4 },
+  'name-outer': { nameAt: 0.26, nameDepth: 0.4, pieceAt: 0.17, pieceDepth: 0.4, rowStep: 0.14 },
+  'name-inner': { nameAt: 0.12, nameDepth: 0.42, pieceAt: 0.27, pieceDepth: 0.38, rowStep: 0.1 },
 };
 
 /** The group strip on the inner edge of a street, this far in from the tile's edge (world units). */
@@ -205,8 +209,6 @@ const CORNER_SLOTS: readonly { readonly x: number; readonly z: number }[] = [
   { x: -0.17, z: 0.0 },
   { x: 0.17, z: 0.0 },
 ];
-/** Distance between the two seat rows on a street. */
-const ROW_STEP = 0.14;
 
 /** Corner prop: its centre on the piece side of the tile, and the name band on the +z edge. */
 const CORNER_PROP_ALONG = -0.1;
@@ -221,7 +223,7 @@ export function tokenSlot(index: number, seat: number): Point {
   }
   const slot = STREET_SLOTS[seat]!;
   const bands = bandsOf(index);
-  return pieceOffset(index, slot.across, bands.pieceAt + ROW_STEP * (slot.row - 0.5));
+  return pieceOffset(index, slot.across, bands.pieceAt + bands.rowStep * (slot.row - 0.5));
 }
 
 /**

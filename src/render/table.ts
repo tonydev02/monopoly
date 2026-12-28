@@ -4,6 +4,7 @@ import {
   BoxGeometry,
   CircleGeometry,
   Color,
+  DataTexture,
   Group,
   InstancedMesh,
   Material,
@@ -16,8 +17,8 @@ import {
 } from 'three';
 import type { Group as CityGroup, Space } from '../rules/game-data.ts';
 import { KIND_BY_LEVEL, buildingGeometry, type BuildKind } from './buildings.ts';
-import { CALENDAR_SIZE, CALENDAR_SPOT, DICE_SPOTS, decorGeometry } from './centre.ts';
-import { buildingAnchor, nameDirection, tokenSlot, tokenYaw, type Point } from './layout.ts';
+import { CALENDAR_SIZE, CALENDAR_SPOT, DICE_SPOTS, decorGeometry, LAND_LEVEL } from './centre.ts';
+import { buildingAnchor, cornerPropCentre, nameDirection, TILE_TOP, tokenSlot, tokenYaw, type Point } from './layout.ts';
 import { easeInOut, easeOutBack, type Motion } from './motion.ts';
 import { TUBE_PASTELS } from './palette.ts';
 import { dieGeometry, restingOrientation, TOKEN_KINDS, tokenGeometry } from './pieces.ts';
@@ -28,12 +29,15 @@ const HOP_HEIGHT = 0.2;
 const TUMBLE_MS = 900;
 const POP_MS = 360;
 const SINK_MS = 280;
-const TOKEN_Y = 0.02;
-const DIE_Y = 0.02;
-const SHADOW_Y = 0.026;
-const SHADOW_OPACITY = 0.2;
+const TOKEN_Y = TILE_TOP;
+const DIE_Y = TILE_TOP;
+const SHADOW_Y = TILE_TOP + 0.006;
+const SHADOW_OPACITY = 0.3;
 const TOKEN_SHADOW_RADIUS = 0.22;
 const DIE_SHADOW_RADIUS = 0.2;
+const BUILDING_SHADOW_RADIUS = 0.2;
+const CORNER_SHADOW_RADIUS = 0.34;
+const SHADOW_TEXELS = 32;
 const SEATS = 4;
 const DICE = 2;
 const SPACE_COUNT = 36;
@@ -66,6 +70,8 @@ export class Table {
   private readonly dice: Mesh[] = [];
   private diceShown: number[] | null = null;
   private readonly shadows: InstancedMesh;
+  private readonly cornerIndices: readonly number[];
+  private readonly streetCount: number;
   private readonly buildings: Record<BuildKind, InstancedMesh>;
   /** The slot in each building mesh for each street, and the street's current build level and scale. */
   private readonly slotOf = new Map<number, number>();
@@ -95,19 +101,23 @@ export class Table {
       this.group.add(mesh);
     }
 
-    // One soft shadow blob per token and per die, in one draw call, instead of real-time shadows.
-    const blob = new CircleGeometry(1, 14);
+    // One soft shadow blob per token, die, building and corner prop, in one draw call, instead of real-time shadows.
+    // Order in the instance list: the seats, the dice, the streets (in board order), then the corners.
+    const streets = deps.spaces.flatMap((space, index) => (space.kind === 'street' ? [index] : []));
+    const corners = deps.spaces.flatMap((space, index) => (space.kind === 'corner' ? [index] : []));
+    const blob = new CircleGeometry(1, 20);
     blob.rotateX(-Math.PI / 2);
     this.shadows = new InstancedMesh(
       blob,
-      new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: SHADOW_OPACITY, depthWrite: false }),
-      SEATS + DICE,
+      new MeshBasicMaterial({ color: 0x000000, map: softBlob(), transparent: true, opacity: SHADOW_OPACITY, depthWrite: false }),
+      SEATS + DICE + streets.length + corners.length,
     );
     this.shadows.frustumCulled = false;
-    for (let i = 0; i < SEATS + DICE; i++) this.shadows.setMatrixAt(i, new Matrix4().makeScale(0, 0, 0));
+    for (let i = 0; i < this.shadows.count; i++) this.shadows.setMatrixAt(i, new Matrix4().makeScale(0, 0, 0));
     this.group.add(this.shadows);
+    this.cornerIndices = corners;
+    this.streetCount = streets.length;
 
-    const streets = deps.spaces.flatMap((space, index) => (space.kind === 'street' ? [index] : []));
     streets.forEach((space, slot) => {
       this.slotOf.set(space, slot);
     });
@@ -130,10 +140,13 @@ export class Table {
     });
 
     this.calendar = new Mesh(new BoxGeometry(CALENDAR_SIZE.width, 0.03, CALENDAR_SIZE.depth), deps.calendar.material);
-    this.calendar.position.set(CALENDAR_SPOT.x, 0.06 + 0.015, CALENDAR_SPOT.z);
+    this.calendar.position.set(CALENDAR_SPOT.x, LAND_LEVEL + 0.015, CALENDAR_SPOT.z);
     this.group.add(this.calendar);
     deps.calendar.paint(this.round, this.tet);
     this.group.add(...Object.values(this.buildings));
+    this.cornerIndices.forEach((index, order) => {
+      this.writeShadowAt(SEATS + DICE + this.streetCount + order, cornerPropCentre(index), CORNER_SHADOW_RADIUS, 1);
+    });
   }
 
   /** The table's current state, in the same form the rules give it. Used by the tests and by the demo. */
@@ -328,10 +341,17 @@ export class Table {
     const mesh = this.buildings[kind];
     mesh.setMatrixAt(slot, scratchMatrix);
     mesh.instanceMatrix.needsUpdate = true;
+    const blob = this.buildingShadowSlot(space);
+    if (blob !== undefined) this.writeShadowAt(blob, anchor, BUILDING_SHADOW_RADIUS, scale);
   }
 
   private writeShadow(index: number, at: Point | null, radius: number, scale: number): void {
-    if (!at) {
+    this.writeShadowAt(index, at, radius, scale);
+  }
+
+  /** Writes one blob's instance matrix: at a point on the table, at a radius and a scale (0 hides it). */
+  private writeShadowAt(index: number, at: Point | null, radius: number, scale: number): void {
+    if (!at || scale === 0) {
       this.shadows.setMatrixAt(index, scratchMatrix.makeScale(0, 0, 0));
     } else {
       scratchPosition.set(at.x, SHADOW_Y, at.z);
@@ -341,9 +361,34 @@ export class Table {
     }
     this.shadows.instanceMatrix.needsUpdate = true;
   }
+
+  /** The blob of a street's building: after the seats and the dice, one per street in board order. */
+  private buildingShadowSlot(space: number): number | undefined {
+    const slot = this.slotOf.get(space);
+    return slot === undefined ? undefined : SEATS + DICE + slot;
+  }
 }
 
 function lerp(from: Point, to: Point, t: number): Point {
   return { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t };
 }
 
+/**
+ * A soft round shadow: black, fading from the middle to nothing at the edge. Built in code, so it needs no image and
+ * runs in Node as well as in the browser.
+ */
+function softBlob(): DataTexture {
+  const data = new Uint8Array(SHADOW_TEXELS * SHADOW_TEXELS * 4);
+  for (let y = 0; y < SHADOW_TEXELS; y++) {
+    for (let x = 0; x < SHADOW_TEXELS; x++) {
+      const dx = ((x + 0.5) / SHADOW_TEXELS) * 2 - 1;
+      const dy = ((y + 0.5) / SHADOW_TEXELS) * 2 - 1;
+      const reach = Math.min(1, Math.hypot(dx, dy));
+      const alpha = Math.pow(1 - reach, 1.6);
+      data[(y * SHADOW_TEXELS + x) * 4 + 3] = Math.round(255 * alpha);
+    }
+  }
+  const texture = new DataTexture(data, SHADOW_TEXELS, SHADOW_TEXELS);
+  texture.needsUpdate = true;
+  return texture;
+}

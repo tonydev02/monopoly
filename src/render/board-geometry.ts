@@ -4,17 +4,16 @@
 
 import { BufferGeometry, Color, Float32BufferAttribute, Uint8BufferAttribute } from 'three';
 import type { Group, Space } from '../rules/game-data.ts';
-import { cellOf, cellRect, innerEdge, labelUv, whitePatchUv, HALF, SPACE_COUNT, type Rect } from './layout.ts';
-import { FRAME, WALL } from './palette.ts';
+import { cellOf, cellRect, innerEdge, labelUv, whitePatchUv, HALF, SPACE_COUNT, TILE_GAP, TILE_TOP, type Rect } from './layout.ts';
+import { FRAME, TILE_EDGE, WALL } from './palette.ts';
 
 export const SLAB_HALF = HALF + 0.3;
 const SLAB_RADIUS = 0.5;
 const SLAB_DEPTH = 0.3;
 const ARC_SEGMENTS = 6;
-const TILE_GAP = 0.06;
-const TILE_LIFT = 0.02;
+const TILE_LIFT = TILE_TOP;
 const STRIP_WIDTH = 0.14;
-const STRIP_LIFT = 0.024;
+const STRIP_LIFT = TILE_TOP + 0.004;
 /** Tile value of the slab's vertices: not a space. */
 const SLAB_TILE = 255;
 
@@ -138,6 +137,7 @@ function tileRect(rect: Rect): Rect {
 function addTile(builder: MeshBuilder, index: number, space: Space, groups: readonly Group[]): void {
   const rect = tileRect(cellRect(index));
   const uv = labelUv(index);
+  addWalls(builder, rect, index);
   const y = TILE_LIFT;
   // The label reads upright from the default camera, which looks from +Z: the text's top points to -Z.
   const nearLeft = vertex([rect.x0, y, rect.z1], [uv.u0, uv.v0], WHITE);
@@ -162,6 +162,30 @@ function addTile(builder: MeshBuilder, index: number, space: Space, groups: read
     UP,
     index,
   );
+}
+
+/**
+ * The four walls of a tile, from the frame up to the tile's top, in the tile edge colour. They show where a tile
+ * stands above the frame, so each tile reads as an inlaid piece and not as a printed square.
+ */
+function addWalls(builder: MeshBuilder, rect: Rect, tile: number): void {
+  const colour = hexToRgb(TILE_EDGE);
+  const uv: readonly [number, number] = [0, 0];
+  const top = TILE_LIFT;
+  const wall = (ax: number, az: number, bx: number, bz: number, normal: Vec3): void => {
+    builder.quad(
+      vertex([ax, 0, az], uv, colour),
+      vertex([bx, 0, bz], uv, colour),
+      vertex([bx, top, bz], uv, colour),
+      vertex([ax, top, az], uv, colour),
+      normal,
+      tile,
+    );
+  };
+  wall(rect.x0, rect.z0, rect.x1, rect.z0, [0, 0, -1]);
+  wall(rect.x0, rect.z1, rect.x1, rect.z1, [0, 0, 1]);
+  wall(rect.x0, rect.z0, rect.x0, rect.z1, [-1, 0, 0]);
+  wall(rect.x1, rect.z0, rect.x1, rect.z1, [1, 0, 0]);
 }
 
 /** The strip along the tile's inner edge, as a rectangle. */

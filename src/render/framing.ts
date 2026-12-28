@@ -8,7 +8,7 @@ export const FRAME_HEIGHT_SHARE = 0.85;
 /** ... and at most this much of the width (on a phone in portrait, the width is the side that fills). */
 export const FRAME_WIDTH_SHARE = 0.95;
 /** The height that the box must hold: a hotel stands about this high, in board units. */
-export const FRAME_TOP = 1.0;
+export const FRAME_TOP = 1.5;
 
 export interface Shares {
   readonly width: number;

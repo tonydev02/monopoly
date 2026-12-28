@@ -13,8 +13,8 @@ export type TokenKind = (typeof TOKEN_KINDS)[number];
 export const SEAT_COLOURS: readonly string[] = ['#B5352A', '#2E8F7B', '#3C5AA6', '#E0952B'];
 /** Lifts the ring just above a tile's top (the token stands at the tile's top, so its ring sits on the tile). */
 const RING_Y = 0.012;
-const RING_OUTER = { x: 0.29, z: 0.15 };
-const RING_INNER = { x: 0.245, z: 0.105 };
+const RING_OUTER = { x: 0.29, z: 0.13 };
+const RING_INNER = { x: 0.245, z: 0.09 };
 
 export const DIE_SIZE = 0.26;
 const PIP_OFFSET = DIE_SIZE / 2 + 0.001;
