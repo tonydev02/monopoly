@@ -34,7 +34,7 @@ export interface DeckPiles {
 export interface PropertyState {
   readonly owner: PlayerId | null;
   readonly mortgaged: boolean;
-  /** 0 to 4. Building is rule 1.6, a later Issue; rent reads this value. */
+  /** 0 to 4. Built by rule 1.6 (build.ts); rent reads this value. */
   readonly buildLevel: number;
 }
 
