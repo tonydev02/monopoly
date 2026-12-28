@@ -101,6 +101,9 @@ export function chooseAction(state: GameState): Action {
         : { type: 'passBid' };
     }
     case 'after':
+      for (let space = 0; space < GAME_DATA.spaces.length; space++) {
+        if (applyAction(GAME_DATA, state, { type: 'build', space }).ok) return { type: 'build', space };
+      }
       return { type: 'endTurn' };
     case 'choose':
       return { type: 'chooseSpace', space: (me.position + 7) % GAME_DATA.spaces.length };
