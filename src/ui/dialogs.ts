@@ -71,6 +71,7 @@ export class DialogHost {
     this.spec = spec;
     this.dialog.dataset['dialog'] = spec.kind ?? spec.key;
     this.titleNode.textContent = spec.title;
+    this.closeButton.setAttribute('aria-label', t('actClose'));
     this.closeButton.hidden = !spec.dismissible;
     fill(this.bodyNode, ...spec.content());
     this.dialog.showModal();

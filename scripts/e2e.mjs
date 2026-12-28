@@ -155,6 +155,9 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
     await page.keyboard.press('Enter');
     await page.waitForSelector('.game-screen');
     if ((await page.evaluate(() => document.documentElement.lang)) !== 'en') fail('keyboard: the page is not in English');
+    // Every label the screen shows is English: the name panel's lookup, and the close button of a dialog.
+    const lookupLabel = await page.locator('.lookup .field span').first().textContent();
+    if (lookupLabel !== 'Look up a space') fail(`keyboard: the name panel says "${lookupLabel}" in English`);
     const motion = await page.evaluate(() => getComputedStyle(document.querySelector('.game-head') ?? document.body).transitionDuration);
     if (motion !== '0s') fail(`keyboard: reduced motion left a transition of ${motion}`);
 
@@ -175,6 +178,8 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
       if (state.dialog) {
         // Focus stays in the dialog: Tab around it several times and check it never leaves.
         if (!(await focusedInside(page, 'dialog[open]'))) fail(`keyboard: focus is not in the ${state.dialog} dialog`);
+        const closeLabel = await page.locator('dialog[open] .dialog-close').getAttribute('aria-label');
+        if (closeLabel !== null && closeLabel !== 'Close') fail(`keyboard: the ${state.dialog} dialog's close button says "${closeLabel}"`);
         for (let i = 0; i < 12; i++) {
           await page.keyboard.press('Tab');
           log.trapChecks += 1;

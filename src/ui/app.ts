@@ -120,7 +120,8 @@ export function mountApp(options: AppOptions): App {
   const dockNode = el('div', { className: 'action-dock' });
   const gameScreen = el('div', { className: 'game-screen' }, scrollNode, dockNode);
   // Built once: a redraw after every bot step must not close the dropdown or drop the choice in it.
-  const lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
+  // Rebuilt when the language changes (see onLocaleChange): its labels are text from the string table.
+  let lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
   const overlay = el('div', { className: 'board-overlay' });
   document.body.append(overlay);
 
@@ -398,6 +399,7 @@ export function mountApp(options: AppOptions): App {
     document.documentElement.lang = locale();
     document.title = t('appName');
     canvas.setAttribute('aria-label', t('boardLabel'));
+    lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
     board?.repaint();
     if (session) render();
     else renderMenu();
