@@ -11,6 +11,12 @@ export interface BoardView {
   readonly dice: readonly number[] | null;
   readonly round: number;
   readonly tet: boolean;
+  /** The owner (seat) of each space: null for no owner, and for spaces that cannot be owned. */
+  readonly owners: readonly (PlayerId | null)[];
+  /** Whether each space is mortgaged (false for spaces that cannot be owned). */
+  readonly mortgaged: readonly boolean[];
+  /** The space the last move ended on, with the seat that moved there; null before any move, and after a new roll. */
+  readonly landed: { readonly space: number; readonly seat: PlayerId } | null;
 }
 
 export type BoardEvent =
@@ -20,6 +26,8 @@ export type BoardEvent =
   | { readonly kind: 'move'; readonly seat: PlayerId; readonly path: readonly number[] }
   /** A space's build level changed (up when built, down when sold or taken in a bankruptcy). */
   | { readonly kind: 'build'; readonly space: number; readonly level: number }
+  /** A space's owner or mortgage changed (bought, auctioned, traded, mortgaged, redeemed or taken in a bankruptcy). */
+  | { readonly kind: 'owner'; readonly space: number; readonly owner: PlayerId | null; readonly mortgaged: boolean }
   /** A player went out of the game: their token leaves the board. */
   | { readonly kind: 'out'; readonly seat: PlayerId }
   | { readonly kind: 'round'; readonly round: number; readonly tet: boolean }

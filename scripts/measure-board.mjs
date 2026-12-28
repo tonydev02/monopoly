@@ -145,7 +145,17 @@ async function measureViewport(browserArgs, viewport) {
     };
     // The budget view: four tokens, two dice, round 1 (not Tết), no buildings.
     const empty = Array.from({ length: 36 }, () => 0);
-    stage.table.sync({ tokens: [1, 10, 19, 28], levels: empty, dice: [3, 4], round: 1, tet: false });
+    // No owners yet: the owner marks are one instanced mesh with a slot per property, so their cost does not depend on who owns what.
+    stage.table.sync({
+      tokens: [1, 10, 19, 28],
+      levels: empty,
+      owners: Array.from({ length: 40 }, () => null),
+      mortgaged: Array.from({ length: 40 }, () => false),
+      landed: null,
+      dice: [3, 4],
+      round: 1,
+      tet: false,
+    });
     stage.tet.setOn(false);
     renderer.render(scene, camera);
     const startDrawCalls = renderer.info.render.calls;

@@ -68,6 +68,10 @@ describe('the rules events on the table', () => {
       expect(shown.round, `seed ${seed}, action ${actions}: round`).toBe(outcome.state.round);
       expect(shown.tet).toBe(isTetRound(data, outcome.state.round));
       expect(view.tokens, 'the event view and the table agree').toEqual(shown.tokens);
+      const rulesView = viewOf(data, outcome.state);
+      expect(shown.owners, `seed ${seed}, action ${actions}: owners`).toEqual(rulesView.owners);
+      expect(shown.mortgaged, `seed ${seed}, action ${actions}: mortgages`).toEqual(rulesView.mortgaged);
+      expect(view.owners, 'the event view and the rules agree on owners').toEqual(rulesView.owners);
       state = outcome.state;
     }
     expect(state.result, `seed ${seed} ended`).not.toBeNull();

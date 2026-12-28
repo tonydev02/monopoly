@@ -12,16 +12,19 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  Path,
   Quaternion,
+  Shape,
+  ShapeGeometry,
   Vector3,
 } from 'three';
 import type { Group as CityGroup, Space } from '../rules/game-data.ts';
 import { KIND_BY_LEVEL, buildingGeometry, type BuildKind } from './buildings.ts';
 import { CALENDAR_SIZE, CALENDAR_SPOT, DICE_SPOTS, decorGeometry, LAND_LEVEL } from './centre.ts';
-import { buildingAnchor, cornerPropCentre, nameDirection, TILE_TOP, tokenSlot, tokenYaw, type Point } from './layout.ts';
+import { buildingAnchor, cellRect, cornerPropCentre, nameDirection, ownerMarkCentre, TILE_TOP, tokenSlot, tokenYaw, type Point } from './layout.ts';
 import { easeInOut, easeOutBack, type Motion } from './motion.ts';
 import { TUBE_PASTELS } from './palette.ts';
-import { dieGeometry, restingOrientation, TOKEN_KINDS, tokenGeometry, type TokenKind } from './pieces.ts';
+import { dieGeometry, restingOrientation, SEAT_COLOURS, TOKEN_KINDS, tokenGeometry, type TokenKind } from './pieces.ts';
 import type { BoardEvent, BoardView } from './view.ts';
 
 const HOP_MS = 200;
@@ -41,6 +44,15 @@ const SHADOW_TEXELS = 32;
 const SEATS = 4;
 const DICE = 2;
 const SPACE_COUNT = 36;
+const OWNER_SIZE = 0.16;
+const OWNER_HEIGHT = 0.03;
+/** A mortgaged space's mark is flattened and greyed, so the two states read apart (colour is not the only carrier). */
+const MORTGAGED_SCALE_Y = 0.45;
+const MORTGAGED_GREY = '#8C8478';
+const LANDED_INNER = 0.4;
+const LANDED_OUTER = 0.46;
+const LANDED_LIFT = 0.006;
+const PROPERTY_KINDS: readonly Space['kind'][] = ['street', 'station', 'market'];
 
 export interface TableDeps {
   readonly motion: Motion;
@@ -81,6 +93,14 @@ export class Table {
   private readonly calendar: Mesh;
   private round = 1;
   private tet = false;
+  /** One owner mark per space that can be owned, in board order; drawn in the owner's colour. */
+  private readonly marks: InstancedMesh;
+  private readonly markSlot = new Map<number, number>();
+  private readonly ownerOf: (number | null)[] = new Array<number | null>(SPACE_COUNT).fill(null);
+  private readonly mortgagedOf: boolean[] = new Array<boolean>(SPACE_COUNT).fill(false);
+  /** The frame around the space the last move ended on, in the colour of the piece that moved there. */
+  private readonly landedFrame: Mesh;
+  private landed: { readonly space: number; readonly seat: number } | null = null;
 
   constructor(deps: TableDeps) {
     this.deps = deps;
@@ -141,6 +161,21 @@ export class Table {
       this.buildings['tube-4'].setColorAt(slot, pastel);
     });
 
+    const properties = deps.spaces.flatMap((space, index) => (PROPERTY_KINDS.includes(space.kind) ? [index] : []));
+    properties.forEach((space, slot) => this.markSlot.set(space, slot));
+    this.marks = new InstancedMesh(
+      new BoxGeometry(OWNER_SIZE, OWNER_HEIGHT, OWNER_SIZE),
+      new MeshLambertMaterial(),
+      Math.max(1, properties.length),
+    );
+    this.marks.frustumCulled = false;
+    for (let slot = 0; slot < this.marks.count; slot++) this.marks.setMatrixAt(slot, new Matrix4().makeScale(0, 0, 0));
+    this.group.add(this.marks);
+    this.landedFrame = new Mesh(squareFrame(LANDED_INNER, LANDED_OUTER), new MeshBasicMaterial({ color: 0x22304a }));
+    this.landedFrame.rotation.x = -Math.PI / 2;
+    this.landedFrame.visible = false;
+    this.group.add(this.landedFrame);
+
     this.calendar = new Mesh(new BoxGeometry(CALENDAR_SIZE.width, 0.03, CALENDAR_SIZE.depth), deps.calendar.material);
     this.calendar.position.set(CALENDAR_SPOT.x, LAND_LEVEL + 0.015, CALENDAR_SPOT.z);
     this.group.add(this.calendar);
@@ -159,6 +194,9 @@ export class Table {
       dice: this.diceShown ? [...this.diceShown] : null,
       round: this.round,
       tet: this.tet,
+      owners: [...this.ownerOf],
+      mortgaged: [...this.mortgagedOf],
+      landed: this.landed ? { ...this.landed } : null,
     };
   }
 
@@ -184,6 +222,10 @@ export class Table {
     view.levels.forEach((level, space) => {
       if (this.slotOf.has(space)) this.setLevelNow(space, level);
     });
+    view.owners.forEach((owner, space) => {
+      if (this.markSlot.has(space)) this.setOwnerNow(space, owner, view.mortgaged[space] ?? false);
+    });
+    this.setLandedNow(view.landed);
     this.diceShown = view.dice ? [...view.dice] : null;
     this.showDiceAtRest(this.diceShown ?? [1, 1]);
     this.round = view.round;
@@ -204,11 +246,19 @@ export class Table {
     switch (event.kind) {
       case 'roll':
         this.diceShown = [...event.dice];
+        this.setLandedNow(null);
         return this.tumble(event.dice);
-      case 'move':
-        return this.walk(event.seat, event.path);
+      case 'move': {
+        const last = event.path[event.path.length - 1];
+        return this.walk(event.seat, event.path).then(() => {
+          if (last !== undefined) this.setLandedNow({ space: last, seat: event.seat });
+        });
+      }
       case 'build':
         return this.changeLevel(event.space, event.level);
+      case 'owner':
+        this.setOwnerNow(event.space, event.owner, event.mortgaged);
+        return Promise.resolve();
       case 'out':
         return this.leave(event.seat);
       case 'round':
@@ -226,6 +276,41 @@ export class Table {
   /** Sets every street to one build level at once, without animation. Used for the budget measurement and for screenshots. */
   fillStreets(level: number): void {
     for (const space of this.slotOf.keys()) this.setLevelNow(space, level);
+    this.deps.request();
+  }
+
+  /** Shows who owns a space (and whether it is mortgaged): a square in the owner's colour, or none when no one owns it. */
+  private setOwnerNow(space: number, owner: number | null, mortgaged: boolean): void {
+    this.ownerOf[space] = owner;
+    this.mortgagedOf[space] = mortgaged;
+    const slot = this.markSlot.get(space);
+    if (slot === undefined) return;
+    if (owner === null) {
+      this.marks.setMatrixAt(slot, scratchMatrix.makeScale(0, 0, 0));
+    } else {
+      const at = ownerMarkCentre(space);
+      scratchPosition.set(at.x, TILE_TOP + OWNER_HEIGHT / 2, at.z);
+      scratchQuaternion.identity();
+      scratchScale.set(1, mortgaged ? MORTGAGED_SCALE_Y : 1, 1);
+      this.marks.setMatrixAt(slot, scratchMatrix.compose(scratchPosition, scratchQuaternion, scratchScale));
+      this.marks.setColorAt(slot, new Color(mortgaged ? MORTGAGED_GREY : (SEAT_COLOURS[owner] ?? '#22304A')));
+    }
+    this.marks.instanceMatrix.needsUpdate = true;
+    if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
+    this.deps.request();
+  }
+
+  /** Puts the frame on the space the last move ended on, in that piece's colour; hides it for null. */
+  private setLandedNow(landed: { readonly space: number; readonly seat: number } | null): void {
+    this.landed = landed;
+    if (!landed) {
+      this.landedFrame.visible = false;
+    } else {
+      const centre = cellRect(landed.space);
+      this.landedFrame.position.set((centre.x0 + centre.x1) / 2, TILE_TOP + LANDED_LIFT, (centre.z0 + centre.z1) / 2);
+      (this.landedFrame.material as MeshBasicMaterial).color.set(SEAT_COLOURS[landed.seat] ?? '#22304A');
+      this.landedFrame.visible = true;
+    }
     this.deps.request();
   }
 
@@ -391,6 +476,24 @@ export class Table {
     const slot = this.slotOf.get(space);
     return slot === undefined ? undefined : SEATS + DICE + slot;
   }
+}
+
+/** A square ring, flat on the table: the outer and inner half-widths, in world units. */
+function squareFrame(inner: number, outer: number): ShapeGeometry {
+  const shape = new Shape();
+  shape.moveTo(-outer, -outer);
+  shape.lineTo(outer, -outer);
+  shape.lineTo(outer, outer);
+  shape.lineTo(-outer, outer);
+  shape.lineTo(-outer, -outer);
+  const hole = new Path();
+  hole.moveTo(-inner, -inner);
+  hole.lineTo(-inner, inner);
+  hole.lineTo(inner, inner);
+  hole.lineTo(inner, -inner);
+  hole.lineTo(-inner, -inner);
+  shape.holes.push(hole);
+  return new ShapeGeometry(shape);
 }
 
 function lerp(from: Point, to: Point, t: number): Point {

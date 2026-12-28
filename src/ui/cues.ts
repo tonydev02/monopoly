@@ -27,6 +27,7 @@ export function cueOfEvent(event: BoardEvent): CuePlay | null {
     case 'round':
       return event.tet ? { cue: 'tet', count: 1 } : null;
     case 'out':
+    case 'owner':
     case 'end':
       return null;
   }

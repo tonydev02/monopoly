@@ -14,6 +14,9 @@ export function viewOf(data: GameData, state: GameState): BoardView {
     dice: null,
     round: state.round,
     tet: isTetRound(data, state.round),
+    owners: data.spaces.map((_space, index) => state.properties[index]?.owner ?? null),
+    mortgaged: data.spaces.map((_space, index) => state.properties[index]?.mortgaged ?? false),
+    landed: null,
   };
 }
 
@@ -45,6 +48,12 @@ export function eventsBetween(data: GameData, before: GameState, after: GameStat
     if (!property || !next || next.buildLevel === property.buildLevel) return;
     events.push({ kind: 'build', space, level: next.buildLevel });
   });
+  before.properties.forEach((property, space) => {
+    const next = after.properties[space];
+    if (!property || !next) return;
+    if (next.owner === property.owner && next.mortgaged === property.mortgaged) return;
+    events.push({ kind: 'owner', space, owner: next.owner, mortgaged: next.mortgaged });
+  });
   before.players.forEach((player, seat) => {
     if (!player.out && after.players[seat]?.out) events.push({ kind: 'out', seat });
   });
@@ -57,16 +66,24 @@ export function eventsBetween(data: GameData, before: GameState, after: GameStat
 export function applyEvent(view: BoardView, event: BoardEvent): BoardView {
   switch (event.kind) {
     case 'roll':
-      return { ...view, dice: [...event.dice] };
+      return { ...view, dice: [...event.dice], landed: null };
     case 'move': {
       const tokens = [...view.tokens];
-      tokens[event.seat] = event.path[event.path.length - 1] ?? tokens[event.seat] ?? null;
-      return { ...view, tokens };
+      const last = event.path[event.path.length - 1];
+      tokens[event.seat] = last ?? tokens[event.seat] ?? null;
+      return { ...view, tokens, landed: last === undefined ? view.landed : { space: last, seat: event.seat } };
     }
     case 'build': {
       const levels = [...view.levels];
       levels[event.space] = event.level;
       return { ...view, levels };
+    }
+    case 'owner': {
+      const owners = [...view.owners];
+      const mortgaged = [...view.mortgaged];
+      owners[event.space] = event.owner;
+      mortgaged[event.space] = event.mortgaged;
+      return { ...view, owners, mortgaged };
     }
     case 'out': {
       const tokens = [...view.tokens];

@@ -84,6 +84,8 @@ function describe(event: BoardEvent): string {
       return `Seat ${event.seat + 1} moves ${event.path.length} space${event.path.length === 1 ? '' : 's'}`;
     case 'build':
       return `Space ${event.space} at level ${event.level}`;
+    case 'owner':
+      return event.owner === null ? `Space ${event.space} has no owner` : `Seat ${event.owner + 1} owns space ${event.space}`;
     case 'out':
       return `Seat ${event.seat + 1} is out`;
     case 'round':

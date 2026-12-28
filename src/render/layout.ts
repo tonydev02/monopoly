@@ -17,6 +17,8 @@ export const TILE_GAP = 0.06;
 export const TILE_TOP = 0.04;
 export const TILE_HALF = (1 - TILE_GAP) / 2;
 export const TILE_SIZE = 2 * TILE_HALF;
+/** How far an owner mark's centre is from its tile's centre, along each axis (world units). */
+export const OWNER_MARK_OFFSET = 0.3;
 
 export const GRID = 10;
 export const HALF = GRID / 2;
@@ -238,6 +240,15 @@ export function tokenYaw(index: number): number {
 /** Centre of a street's building footprint. */
 export function buildingAnchor(index: number): Point {
   return pieceOffset(index, 0, bandsOf(index).pieceAt);
+}
+
+/**
+ * Where a space's owner mark sits: a small square at one corner of its tile, away from the tokens (which stand on the
+ * middle of the tile) and from the building (which stands on the piece band). The same corner on every tile.
+ */
+export function ownerMarkCentre(index: number): Point {
+  const centre = cellCentre(index);
+  return { x: centre.x - OWNER_MARK_OFFSET, z: centre.z - OWNER_MARK_OFFSET };
 }
 
 /** Centre of a corner's prop. */
