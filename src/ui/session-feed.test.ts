@@ -105,5 +105,7 @@ describe('the feed of a session', () => {
     await until(() => session.state.result !== null);
     expect(session.feed.length).toBeLessThanOrEqual(200);
     expect(session.feed.at(-1)?.kind).toBe('end');
+    // The total keeps counting past the cap, so the feed's count can still show that new lines arrived.
+    expect(session.feedTotal).toBeGreaterThan(session.feed.length);
   });
 });

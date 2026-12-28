@@ -208,7 +208,8 @@ export async function playGame(browser, url, options) {
         trail.push({ round, dialog: kind, pressed });
       }
     } else {
-      if (!nameplateShot && (await page.locator('.lookup select').count()) > 0) {
+      // The lookup is on wide screens only (a phone taps the board instead).
+      if (!nameplateShot && (await page.locator('.lookup select').isVisible().catch(() => false))) {
         await page.locator('.lookup select').selectOption({ index: 2 });
         await page.locator('.lookup button').click();
         await page.waitForTimeout(120);

@@ -89,7 +89,8 @@ async function screenState(page) {
       // The turn line (role=status) and the name of the seat whose turn it is.
       banner: document.querySelector('.turn-banner .status')?.textContent ?? '',
       current: document.querySelector(".seat[data-current='true'] h3")?.textContent ?? '',
-      feedCount: feedLines.length,
+      // Every line of the game so far (the list drops its oldest lines after 200, the count does not).
+      feedCount: Number(document.querySelector('.feed')?.dataset.count ?? 0),
       rentLines: feedLines.filter((line) => / rent /.test(line)).length,
     };
   });

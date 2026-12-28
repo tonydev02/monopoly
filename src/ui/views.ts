@@ -51,6 +51,8 @@ export interface Ctx {
   newGame(): void;
   readonly sound: Sound;
   readonly pace: Pace;
+  /** The seats whose list of properties and cards is open. The screen keeps it across redraws. */
+  readonly seatsOpen: Set<PlayerId>;
 }
 
 // ---------- small builders ----------
@@ -109,22 +111,6 @@ function ownedBy(ctx: Ctx, seat: PlayerId): number[] {
 }
 
 // ---------- the dialogs the screen opens by itself ----------
-
-export function buyDialog(ctx: Ctx, space: number): DialogSpec {
-  const price = propertyOf(ctx.data, space)?.price ?? 0;
-  return {
-    key: 'buy',
-    title: t('dlgBuyTitle', { name: spaceName(ctx, space) }),
-    dismissible: true,
-    content: () => [
-      para(t('dlgBuyBody', { price: money(price), cash: money(cashOf(ctx, ctx.state.turn.player)) })),
-      footer(
-        button(t('actBuy'), { enabled: ctx.enabled && ctx.moves.buy, primary: true, key: 'buy', onClick: () => ctx.act({ type: 'buy' }) }),
-        button(t('actDecline'), { enabled: ctx.enabled && ctx.moves.decline, key: 'decline', onClick: () => ctx.act({ type: 'decline' }) }),
-      ),
-    ],
-  };
-}
 
 export function auctionDialog(ctx: Ctx, space: number): DialogSpec {
   return {

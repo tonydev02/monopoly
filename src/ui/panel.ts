@@ -15,6 +15,7 @@ import { format } from './i18n.ts';
 import { money, setLocale, locale, t, type Locale } from './i18n.ts';
 import type { StringKey } from './strings/vi.ts';
 import { button, roadButtons, type Ctx, type ManualKind } from './views.ts';
+import { propertyCard } from './nameplate.ts';
 import type { Pace } from './pace.ts';
 import type { Sound } from './sound.ts';
 
@@ -100,12 +101,13 @@ function seatCard(ctx: Ctx, seat: PlayerId): HTMLElement {
   const debt = state.charges.filter((charge) => charge.from === seat).reduce((sum, charge) => sum + charge.amount, 0);
   const token = ctx.session.tokenOf(seat);
   const colour = SEAT_COLOURS[seat] ?? '#22304A';
+  const owned = data.spaces.filter((_, index) => getProperty(state, index)?.owner === seat).length;
 
   const cityRows = data.groups.flatMap((group) => {
     const streets = cityStreets(data, group.id);
-    const owned = streets.filter((index) => getProperty(state, index)?.owner === seat);
-    if (owned.length === 0) return [];
-    return [cityRow(group, owned.length, streets.length, owned.map((index) => streetText(data, ctx, index)))];
+    const held = streets.filter((index) => getProperty(state, index)?.owner === seat);
+    if (held.length === 0) return [];
+    return [cityRow(group, held.length, streets.length, held.map((index) => streetText(data, ctx, index)))];
   });
   const others = data.spaces.flatMap((space, index) => {
     const property = getProperty(state, index);
@@ -113,6 +115,29 @@ function seatCard(ctx: Ctx, seat: PlayerId): HTMLElement {
     return [`${space.name}${property.mortgaged ? ` (${t('panelMortgaged')})` : ''}`];
   });
   const cards = player.kept.map((card) => data.decks[card.deck][card.index]?.name ?? '');
+
+  // The seat's list of cities and cards opens on demand. Which seats are open is the screen's, so a redraw keeps it.
+  const more = el(
+    'details',
+    {
+      className: 'seat-more',
+      attrs: { open: ctx.seatsOpen.has(seat), 'data-focus-key': `seat-${seat}-more` },
+      on: {
+        toggle: (event) => {
+          const node = event.target as HTMLDetailsElement;
+          if (node.open) ctx.seatsOpen.add(seat);
+          else ctx.seatsOpen.delete(seat);
+        },
+      },
+    },
+    el('summary', { text: format(t('panelPropertyCount'), { n: owned }), attrs: { title: t('panelMore') } }),
+    el('h4', { className: 'sub', text: t('panelProperties') }),
+    cityRows.length > 0 || others.length > 0
+      ? el('ul', { className: 'cities' }, ...cityRows, others.length > 0 ? el('li', { className: 'city' }, el('span', { className: 'city-streets', text: others.join(', ') })) : null)
+      : el('p', { className: 'muted', text: t('panelNoProperties') }),
+    el('h4', { className: 'sub', text: t('panelCards') }),
+    cards.length > 0 ? el('p', { className: 'cards', text: cards.join(', ') }) : el('p', { className: 'muted', text: t('panelNoCards') }),
+  );
 
   return el(
     'article',
@@ -126,19 +151,17 @@ function seatCard(ctx: Ctx, seat: PlayerId): HTMLElement {
       { className: 'seat-head' },
       el('span', { className: 'seat-swatch', attrs: { 'aria-hidden': true } }),
       el('h3', { text: playerName(seat, bot) }),
-      el('span', { className: 'seat-kind', text: bot ? t('menuBot') : t('menuHuman') }),
       current ? el('span', { className: 'turn-tag', text: t('panelTurn') }) : null,
     ),
-    token ? el('p', { className: 'seat-token', text: tokenLabel(token) }) : null,
-    el('p', { className: 'cash' }, el('span', { text: t('panelCash') }), el('b', { className: 'num', text: money(player.cash) }), cashNote(ctx, seat)),
+    el(
+      'p',
+      { className: 'seat-line' },
+      token ? el('span', { className: 'seat-token', text: tokenLabel(token) }) : null,
+      el('span', { className: 'cash' }, el('b', { className: 'num', text: money(player.cash) }), cashNote(ctx, seat)),
+    ),
     player.out ? el('p', { className: 'note', text: t('panelOut') }) : null,
     debt > 0 ? el('p', { className: 'debt', text: t('panelDebt', { amount: money(debt) }) }) : null,
-    el('h4', { className: 'sub', text: t('panelProperties') }),
-    cityRows.length > 0 || others.length > 0
-      ? el('ul', { className: 'cities' }, ...cityRows, others.length > 0 ? el('li', { className: 'city' }, el('span', { className: 'city-streets', text: others.join(', ') })) : null)
-      : el('p', { className: 'muted', text: t('panelNoProperties') }),
-    el('h4', { className: 'sub', text: t('panelCards') }),
-    cards.length > 0 ? el('p', { className: 'cards', text: cards.join(', ') }) : el('p', { className: 'muted', text: t('panelNoCards') }),
+    more,
   );
 }
 
@@ -176,15 +199,18 @@ export function seats(ctx: Ctx): HTMLElement {
   );
 }
 
-/** A lookup for keyboard and touch users: pick a space to read its name, price and rent. */
-export function lookup(data: GameData, onPick: (space: number) => void): HTMLElement {
+/**
+ * A lookup for keyboard and touch users: pick a space to read its card. Open on a wide screen; on a phone it is one tap
+ * away (the summary shows only there, see ui.css), so the seats and the turn line keep the room.
+ */
+export function lookup(data: GameData, onPick: (space: number) => void, open: boolean): HTMLElement {
   const select = el(
     'select',
     { attrs: { id: 'space-lookup', 'data-focus-key': 'lookup-select' } },
     el('option', { text: t('panelLookupPick'), attrs: { value: '' } }),
     ...data.spaces.map((space, index) => el('option', { text: space.name, attrs: { value: index } })),
   );
-  return el(
+  const form = el(
     'div',
     { className: 'lookup' },
     el('label', { className: 'field' }, el('span', { text: t('panelLookup') }), select),
@@ -197,6 +223,7 @@ export function lookup(data: GameData, onPick: (space: number) => void): HTMLEle
       },
     }),
   );
+  return el('details', { className: 'lookup-wrap', attrs: { open } }, el('summary', { text: t('panelLookup') }), form);
 }
 
 /** The controls for the step in play. A person's controls are live only when the rules accept them. */
@@ -232,10 +259,14 @@ export function actionBar(ctx: Ctx): HTMLElement {
     }
   }
 
+  // A buy decision shows the property's card here, beside its two buttons: the board is not covered for it.
+  const buying = !state.result && decider.role === 'turn' && stage.kind === 'buy' && !ctx.session.isBot(decider.player);
+  const card = buying ? propertyCard(ctx.data, state, stage.space, (seat) => ctx.seatLabel(seat), { idPrefix: 'buy-card' }) : null;
   return el(
     'section',
     { className: 'actions', attrs: { 'aria-label': t('actionsLabel') } },
     turnBanner(ctx),
+    card,
     el('div', { className: 'action-row' }, ...buttons),
   );
 }
@@ -333,7 +364,9 @@ export function feedRegion(open: boolean): FeedRegion {
 /** Draws the feed, newest line first. Each line starts with its seat's colour mark. */
 export function renderFeed(region: FeedRegion, ctx: Ctx): void {
   const lines: readonly FeedLine[] = ctx.session.feed;
-  region.summary.textContent = `${t('feedTitle')} · ${lines.length}`;
+  // The count is every line of the game, so it keeps growing after the list has dropped its oldest lines.
+  region.root.dataset['count'] = String(ctx.session.feedTotal);
+  region.summary.textContent = `${t('feedTitle')} · ${ctx.session.feedTotal}`;
   const name = (seat: number) => ctx.seatLabel(seat);
   const items =
     lines.length === 0

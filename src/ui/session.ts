@@ -88,6 +88,7 @@ export class Session {
   private readonly sound: ((cue: Cue, count: number) => void) | undefined;
   private readonly botPauseMs: () => number;
   private feedLog: FeedLine[] = [];
+  private feedTotalCount = 0;
   private lastRollValue: { readonly seat: PlayerId; readonly dice: readonly number[] } | null = null;
   private cashNotesValue: ReadonlyMap<PlayerId, number> = new Map();
   private cashNoteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -133,6 +134,11 @@ export class Session {
   /** The feed: what the rules steps did, oldest first. Kept for this game only (a save does not carry it). */
   get feed(): readonly FeedLine[] {
     return this.feedLog;
+  }
+
+  /** How many feed lines this game has had in all, including those the feed has dropped. */
+  get feedTotal(): number {
+    return this.feedTotalCount;
   }
 
   /** The last dice rolled in this game, and who rolled them; null before the first roll. */
@@ -227,7 +233,9 @@ export class Session {
 
   /** Adds the step's lines to the feed, the last dice, and the cash changes that show for a while. */
   private recordStep(before: GameState, after: GameState, action: Action, events: readonly BoardEvent[]): void {
-    this.feedLog = [...this.feedLog, ...feedLines(this.data, before, after, action)].slice(-FEED_LIMIT);
+    const lines = feedLines(this.data, before, after, action);
+    this.feedTotalCount += lines.length;
+    this.feedLog = [...this.feedLog, ...lines].slice(-FEED_LIMIT);
     for (const event of events) {
       if (event.kind === 'roll') this.lastRollValue = { seat: event.seat, dice: event.dice };
     }

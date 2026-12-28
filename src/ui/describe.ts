@@ -4,6 +4,7 @@ import { levelCost, saleValue } from '../rules/build.ts';
 import type { CardEffect, DeckId, GameData, Group, Space } from '../rules/game-data.ts';
 import type { GameState } from '../rules/state.ts';
 import { getProperty } from '../rules/state.ts';
+import { cityStreets } from '../rules/city.ts';
 import { format, money, t } from './i18n.ts';
 import type { StringKey } from './strings/vi.ts';
 
@@ -68,16 +69,61 @@ export interface InfoRow {
   readonly value: string;
 }
 
+/** One rent level (a street's building level, a station count): what it charges, and whether it is the one in force. */
+export interface RentRow {
+  readonly label: string;
+  readonly value: string;
+  readonly current: boolean;
+}
+
+/** How much of the space's group is owned, and by whom: "2 / 3 đã có chủ · Máy 2 (2)". */
+export interface GroupOwnership {
+  readonly owned: number;
+  readonly total: number;
+  readonly owners: string;
+}
+
 export interface SpaceInfo {
   readonly title: string;
   readonly kicker: string;
+  /** The city's colour, for the mark on the card; null for spaces with no city. */
+  readonly colour: string | null;
+  readonly group: GroupOwnership | null;
+  readonly rents: readonly RentRow[];
   readonly rows: readonly InfoRow[];
   readonly notes: readonly string[];
 }
 
+/** The board indices of the spaces a space's group counts over: its city's streets, or every station or market. */
+function groupMembers(data: GameData, index: number): number[] {
+  const space = data.spaces[index];
+  if (!space) return [];
+  if (space.kind === 'street') return cityStreets(data, space.group);
+  if (space.kind === 'station' || space.kind === 'market') {
+    return data.spaces.flatMap((other, at) => (other.kind === space.kind ? [at] : []));
+  }
+  return [];
+}
+
+function ownershipOf(data: GameData, state: GameState, index: number, ownerName: (seat: number) => string): GroupOwnership | null {
+  const members = groupMembers(data, index);
+  if (members.length === 0) return null;
+  const counts = new Map<number, number>();
+  for (const member of members) {
+    const owner = getProperty(state, member)?.owner;
+    if (owner !== null && owner !== undefined) counts.set(owner, (counts.get(owner) ?? 0) + 1);
+  }
+  const owned = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  const owners = [...counts.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([seat, count]) => format(t('tileOwnerCount'), { name: ownerName(seat), count }))
+    .join(', ');
+  return { owned, total: members.length, owners };
+}
+
 /**
- * What a player reads about one space: its name, price, rent by level, build and mortgage costs, and who owns it.
- * `ownerName` gives the label of the seat that owns it.
+ * What a player reads about one space: its name, price, rent by level (the level in force marked), build and mortgage
+ * costs, who owns it, and how much of its group is owned. `ownerName` gives the label of the seat that owns it.
  */
 export function spaceInfo(
   data: GameData,
@@ -89,14 +135,19 @@ export function spaceInfo(
   if (!space) return null;
   const property = getProperty(state, index);
   const rows: InfoRow[] = [];
+  const rents: RentRow[] = [];
   const notes: string[] = [];
   let kicker = '';
+  let colour: string | null = null;
   switch (space.kind) {
     case 'street': {
       const group = groupOf(data, space.group);
       kicker = group ? t('tileCityLabel', { city: group.city }) : '';
+      colour = group?.colour ?? null;
       rows.push({ label: t('tilePriceLabel'), value: money(space.price) });
-      space.rent.forEach((rent, level) => rows.push({ label: t('tileRentLevel', { level: levelName(level) }), value: money(rent) }));
+      space.rent.forEach((rent, level) =>
+        rents.push({ label: levelName(level), value: money(rent), current: (property?.buildLevel ?? 0) === level }),
+      );
       rows.push({ label: t('tileWholeCity'), value: money(space.wholeCityRent) });
       rows.push({ label: t('tileBuildStallLabel'), value: money(space.stallCost) });
       rows.push({ label: t('tileBuildFloorLabel'), value: money(space.floorCost) });
@@ -108,7 +159,10 @@ export function spaceInfo(
     case 'station': {
       kicker = t('kindStation');
       rows.push({ label: t('tilePriceLabel'), value: money(space.price) });
-      data.stationRentByOwned.forEach((rent, count) => rows.push({ label: t('tileStationRent', { n: count + 1 }), value: money(rent) }));
+      const ownedStations = groupMembers(data, index).filter((member) => getProperty(state, member)?.owner === property?.owner).length;
+      data.stationRentByOwned.forEach((rent, count) =>
+        rents.push({ label: t('tileStationRent', { n: count + 1 }), value: money(rent), current: property?.owner !== null && ownedStations === count + 1 }),
+      );
       break;
     }
     case 'market': {
@@ -153,7 +207,7 @@ export function spaceInfo(
     rows.push({ label: t('tileRedeemLabel'), value: money(space.redeem) });
     if (property?.mortgaged) notes.push(t('tileMortgaged'));
   }
-  return { title: space.name, kicker, rows, notes };
+  return { title: space.name, kicker, colour, group: ownershipOf(data, state, index, ownerName), rents, rows, notes };
 }
 
 /** The price and the mortgage and redeem values of a street, station or market; null for any other space. */

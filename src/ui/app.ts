@@ -13,13 +13,12 @@ import { readSave, writeSave, type SavedGame } from './save.ts';
 import { Sound } from './sound.ts';
 import { Pace } from './pace.ts';
 import { actionBar, feedRegion, header, lookup, renderFeed, seats } from './panel.ts';
-import { nameplate } from './nameplate.ts';
+import { propertyCard } from './nameplate.ts';
 import { Session, type BoardSink, type Notice, type SeatSetup } from './session.ts';
 import { playerName } from './describe.ts';
 import {
   answerDialog,
   auctionDialog,
-  buyDialog,
   cardDialog,
   chooseDialog,
   debtDialog,
@@ -96,6 +95,7 @@ export function mountApp(options: AppOptions): App {
   document.addEventListener('keydown', unlockSound, { capture: true });
   sound.onChange(() => (session ? render() : renderMenu()));
   let drafts: Drafts = emptyDrafts();
+  let seatsOpen = new Set<PlayerId>();
   let manual: ManualKind | null = null;
   let handedOffVersion = -1;
   let dismissedKey: string | null = null;
@@ -132,7 +132,9 @@ export function mountApp(options: AppOptions): App {
   const gameScreen = el('div', { className: 'game-screen' }, scrollNode, feed.root, dockNode);
   // Built once: a redraw after every bot step must not close the dropdown or drop the choice in it.
   // Rebuilt when the language changes (see onLocaleChange): its labels are text from the string table.
-  let lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
+  // Open on a wide screen; closed on a phone, where it is one tap away (see panel.ts).
+  const wideScreen = () => !window.matchMedia('(max-width: 720px), (max-aspect-ratio: 4 / 5)').matches;
+  let lookupNode = lookup(GAME_DATA, (space) => showSpace(space), wideScreen());
   const overlay = el('div', { className: 'board-overlay' });
   document.body.append(overlay);
 
@@ -187,6 +189,7 @@ export function mountApp(options: AppOptions): App {
       newGame: () => backToMenu(),
       sound,
       pace,
+      seatsOpen,
     };
   }
 
@@ -213,8 +216,6 @@ export function mountApp(options: AppOptions): App {
         return stage.kind === 'auction' ? auctionDialog(ctx, stage.auction.space) : null;
       case 'turn':
         switch (stage.kind) {
-          case 'buy':
-            return buyDialog(ctx, stage.space);
           case 'road':
             return roadDialog(ctx);
           case 'ride':
@@ -256,9 +257,12 @@ export function mountApp(options: AppOptions): App {
       fill(overlay);
       return;
     }
-    const node = nameplate(GAME_DATA, ctx.state, nameplateSpace, (seat) => seatLabel(seat), () => {
-      nameplateSpace = null;
-      render();
+    const node = propertyCard(GAME_DATA, ctx.state, nameplateSpace, (seat) => seatLabel(seat), {
+      idPrefix: 'nameplate',
+      onClose: () => {
+        nameplateSpace = null;
+        render();
+      },
     });
     fill(overlay, node);
   }
@@ -367,6 +371,7 @@ export function mountApp(options: AppOptions): App {
     });
     session = current;
     drafts = emptyDrafts();
+    seatsOpen = new Set<PlayerId>();
     manual = null;
     handedOffVersion = -1;
     dismissedKey = null;
@@ -415,7 +420,7 @@ export function mountApp(options: AppOptions): App {
     document.documentElement.lang = locale();
     document.title = t('appName');
     canvas.setAttribute('aria-label', t('boardLabel'));
-    lookupNode = lookup(GAME_DATA, (space) => showSpace(space));
+    lookupNode = lookup(GAME_DATA, (space) => showSpace(space), wideScreen());
     board?.repaint();
     if (session) render();
     else renderMenu();

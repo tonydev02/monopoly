@@ -560,6 +560,263 @@ fieldset legend {
   margin: 0;
 }
 
+.lookup-wrap {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* The lookup is always open on a wide screen: its summary is for phones only. */
+.lookup-wrap > summary {
+  display: none;
+}
+
+.lookup-wrap > .lookup {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* The player strip: every seat in one compact card (colour, name, token, cash, properties); the list of cities and
+   cards opens on demand. Two cards to a row on a wide screen, four across on a phone. */
+.seats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.seat {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+}
+
+.seat[data-current='true'] {
+  margin: 0;
+  padding: 8px 10px;
+  border: 2px solid var(--ink);
+  background: rgba(34, 48, 74, 0.06);
+}
+
+.seat-head h3 {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.seat-head {
+  gap: 2px 6px;
+}
+
+.seat-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+  margin: 2px 0 0 20px;
+}
+
+.seat-line .seat-token {
+  margin: 0;
+}
+
+.seat-line .cash {
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0;
+}
+
+.seat-line .cash b {
+  font-size: 1.05rem;
+}
+
+.seat-line .cash .cash-note {
+  margin-left: 6px;
+}
+
+.seat > .debt,
+.seat > .note {
+  margin: 2px 0 0 20px;
+  font-size: 14px;
+}
+
+.seat-more {
+  margin: 6px 0 0 20px;
+}
+
+.seat-more summary {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.seat-more summary::after {
+  content: ' ▾';
+}
+
+.seat-more[open] summary::after {
+  content: ' ▴';
+}
+
+.seat-more[open] .cities,
+.seat-more[open] .cards {
+  margin-bottom: 6px;
+}
+
+@media (max-width: 720px), (max-aspect-ratio: 4 / 5) {
+  .seats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .seat {
+    padding: 4px 6px;
+  }
+
+  .seat-more summary {
+    min-height: 24px;
+    font-size: 13px;
+  }
+
+  /* On a phone the lookup is not shown: a tap on the board opens the same card (app.ts), so the seats and the turn
+     line keep the room. The dropdown stays on wide screens, for the keyboard. */
+  .lookup-wrap {
+    display: none;
+  }
+
+  .seat-line,
+  .seat > .debt,
+  .seat > .note,
+  .seat-more {
+    margin-left: 0;
+  }
+
+  .seat-line {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .seat-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .seat-head .seat-kind,
+  .seat-head .turn-tag {
+    display: none;
+  }
+
+  .seat-head h3 {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+
+  .seat-line .seat-token {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .seat-line .cash b {
+    font-size: 0.95rem;
+  }
+
+  .seat[data-current='true'] .seat-head h3 {
+    font-weight: 800;
+  }
+
+  .seat-swatch {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+  }
+
+  .seat-more summary {
+    font-size: 13px;
+  }
+
+  /* Phones: one row of language and sound, the speed switch under it; smaller controls so the turn line and the
+     primary action stay on the screen without scrolling. */
+  .head-controls {
+    gap: 6px;
+  }
+
+  .lang-btn {
+    min-height: 32px;
+    padding: 2px 8px;
+    font-size: 14px;
+  }
+
+  /* The lookup's label is for screen readers on a phone; the select and its button stay on the screen. */
+  .lookup > .field > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .game-head {
+    gap: 4px;
+    padding-bottom: 4px;
+  }
+
+  .panel-scroll {
+    padding: 8px 14px 4px;
+  }
+
+  .seats {
+    margin-top: 6px;
+  }
+
+  .business {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .business .btn {
+    min-height: 40px;
+    padding: 6px 6px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  /* On a phone the last dice sit on the turn line's row, so the action stays in view. */
+  .actions .turn-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    margin-bottom: 6px;
+  }
+
+  .actions .turn-banner .status {
+    font-size: 15px;
+  }
+
+  .dice-line {
+    gap: 4px;
+  }
+
+  .dice-label {
+    display: none;
+  }
+
+  .die {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    font-size: 13px;
+  }
+}
+
 /* ---------- the action bar ---------- */
 
 .actions .status {
@@ -713,6 +970,77 @@ fieldset legend {
   border-radius: 50%;
   background: var(--seat);
   box-shadow: inset 0 0 0 1px rgba(34, 48, 74, 0.35);
+}
+
+/* ---------- the property card: over the board (tile lookup) or in the action bar (buy decision) ---------- */
+
+.actions .nameplate {
+  position: static;
+  width: auto;
+  max-height: none;
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  border: 0;
+  border-bottom: 1px dashed var(--hairline);
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+
+.kicker .city-mark {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--city, var(--ink));
+  box-shadow: inset 0 0 0 1px rgba(34, 48, 74, 0.35);
+  vertical-align: 0;
+}
+
+.group-line {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.group-owners {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.rent-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rent-level {
+  display: grid;
+  gap: 0;
+  min-width: 92px;
+  flex: 1 1 92px;
+  padding: 4px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 1.25;
+  color: var(--ink-soft);
+}
+
+.rent-level b {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.rent-level[data-current='true'] {
+  border: 1.5px solid var(--ink);
+  background: rgba(34, 48, 74, 0.08);
+  color: var(--ink);
+  font-weight: 700;
 }
 
 /* ---------- the name panel over the board ---------- */
@@ -896,7 +1224,7 @@ dialog.dialog::backdrop {
 @media (max-width: 720px), (max-aspect-ratio: 4 / 5) {
   body {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 46dvh minmax(0, 1fr);
+    grid-template-rows: 38dvh minmax(0, 1fr);
   }
 
   #stage {
@@ -929,6 +1257,7 @@ dialog.dialog::backdrop {
   .action-dock {
     padding-left: calc(14px + 0px);
     padding-right: calc(14px + var(--safe-right));
+    overflow-y: auto;
   }
 
   .nameplate {
