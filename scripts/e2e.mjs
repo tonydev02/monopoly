@@ -247,7 +247,8 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
       await page.keyboard.press('Enter');
       if (next === 'roll') {
         // The feed gains a line for the person's roll (its sentence names the dice and where the piece lands).
-        await page.waitForFunction((count) => document.querySelectorAll('.feed-list .feed-line:not(.muted)').length > count, before, { timeout: 10_000 }).catch(() => {
+        // The count is every line of the game; the visible list stops growing at its cap, so it cannot be used here.
+        await page.waitForFunction((count) => Number(document.querySelector('.feed')?.dataset.count ?? 0) > count, before, { timeout: 10_000 }).catch(() => {
           fail(`keyboard: the feed gained no line after a roll (seed ${seed}, round ${state.round})`);
         });
       }

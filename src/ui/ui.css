@@ -625,6 +625,7 @@ fieldset legend {
 
 .seat-line .cash {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
   margin: 0;
 }
