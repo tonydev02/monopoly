@@ -211,7 +211,10 @@ async function keyboardGame(browser, url, out, seed, screenshot) {
         await page.keyboard.press('Escape');
         await page.waitForSelector('dialog[open]', { state: 'detached' }).catch(() => {});
         const back = await page.evaluate(() => document.activeElement?.dataset.focusKey ?? null);
-        if (back !== manualKey) fail(`keyboard: focus went to ${back} after the ${manualKey} dialog closed, not back to its button`);
+        if (back !== manualKey) {
+          const after = await screenState(page);
+          fail(`keyboard: focus went to ${back} after the ${manualKey} dialog closed, not back to its button (enabled after close: ${after.actions.join(',')}; round ${after.round})`);
+        }
         log.focusReturns += 1;
         continue;
       }

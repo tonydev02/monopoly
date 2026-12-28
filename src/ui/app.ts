@@ -133,7 +133,9 @@ export function mountApp(options: AppOptions): App {
     if (!byUser) return;
     if (MANUAL_KINDS.includes(key as ManualKind)) manual = null;
     else dismissedKey = key;
-    render();
+    // Only the dialog is drawn again. The action bar is left alone, so the control the dialog gave its focus back to is
+    // still there; a full redraw could replace it while it is disabled, and the focus would jump to another control.
+    if (session) syncDialog(contextFor(session));
   });
 
   const setScreen = (name: 'menu' | 'game') => {
