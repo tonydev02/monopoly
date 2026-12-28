@@ -55,7 +55,7 @@ describe('the game data file', () => {
     expect(GAME_DATA.propertyTax).toEqual({ perProperty: 10, perBuildLevel: 10, max: 250 });
     expect(GAME_DATA.trafficJamReleaseFee).toBe(50);
     expect(GAME_DATA.passTunnelFee).toBe(50);
-    expect(GAME_DATA.stationRentByOwned).toEqual([41, 96, 164, 274]);
+    expect(GAME_DATA.stationRentByOwned).toEqual([35, 90, 160, 270]);
     expect(GAME_DATA.marketRent).toEqual({
       oneOwned: { percent: 5, min: 20, max: 150 },
       bothOwned: { percent: 10, min: 40, max: 300 },
@@ -77,12 +77,12 @@ describe('the game data file', () => {
       name: 'Đường Bùi Viện',
       group: 'sai-gon',
       price: 340,
-      rent: [75, 254, 761, 1523, 2329],
-      wholeCityRent: 164,
-      stallCost: 58,
-      floorCost: 122,
+      rent: [75, 255, 760, 1525, 2330],
+      wholeCityRent: 165,
+      stallCost: 60,
+      floorCost: 120,
       mortgage: 170,
-      redeem: 204,
+      redeem: 205,
     });
   });
 });

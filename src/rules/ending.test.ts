@@ -48,8 +48,8 @@ describe('1.12 how the game ends', () => {
     state = withPlayer(state, me, { cash: 1000 });
     state = withProperty(state, 1, { owner: me, buildLevel: 1 });
     state = withProperty(state, 7, { owner: me, mortgaged: true });
-    // 1000 cash, 80 for the street at its price, 80 for the mortgaged station (40% of 200), 11 for the stall (half of 22).
-    expect(netWorth(GAME_DATA, state, me)).toBe(1000 + 80 + 80 + 11);
+    // 1000 cash, 80 for the street at its price, 80 for the mortgaged station (40% of 200), 10 for the stall (half of 20).
+    expect(netWorth(GAME_DATA, state, me)).toBe(1000 + 80 + 80 + 10);
     expect(getProperty(state, 7)?.mortgaged).toBe(true);
   });
 

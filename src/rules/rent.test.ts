@@ -54,13 +54,13 @@ describe('1.4 rent', () => {
     const rents = [0, 1, 2, 3, 4].map((level) =>
       rentDue(GAME_DATA, withProperty(state, 4, { buildLevel: level }), visitor, 4),
     );
-    expect(rents).toEqual([75, 254, 761, 1523, 2329]);
+    expect(rents).toEqual([75, 255, 760, 1525, 2330]);
     expect(owner).toBe(state.seats[1]);
   });
 
   it('1.4.2 an empty lot charges the whole-city rent when the owner holds every street of the city, none mortgaged', () => {
     const { state, visitor } = scene({ 4: 1, 6: 1, 8: 1 });
-    expect(rentDue(GAME_DATA, state, visitor, 4)).toBe(164);
+    expect(rentDue(GAME_DATA, state, visitor, 4)).toBe(165);
   });
 
   it('1.4.2 the whole-city rent does not apply once any street of the city is mortgaged', () => {
@@ -75,13 +75,13 @@ describe('1.4 rent', () => {
       const { state, visitor } = scene(Object.fromEntries(owned.slice(0, count).map((s) => [s, 1])));
       return rentDue(GAME_DATA, state, visitor, 7);
     });
-    expect(rents).toEqual([41, 96, 164, 274]);
+    expect(rents).toEqual([35, 90, 160, 270]);
   });
 
   it('1.4.3 a mortgaged station does not count toward the owner’s station rent', () => {
     const { state, visitor } = scene({ 7: 1, 15: 1, 24: 1, 31: 1 });
     const mortgaged = withProperty(state, 15, { mortgaged: true });
-    expect(rentDue(GAME_DATA, mortgaged, visitor, 7)).toBe(164);
+    expect(rentDue(GAME_DATA, mortgaged, visitor, 7)).toBe(160);
   });
 
   it('1.4.4 with one market, the rent is 5% of the visitor’s cash, between 20 and 150 tr', () => {
@@ -115,7 +115,7 @@ describe('1.4 rent', () => {
 
   it('1.4.5 in a Tết round, station rent is multiplied by 1.5', () => {
     const { state, visitor } = scene({ 7: 1 }, 12);
-    expect(rentDue(GAME_DATA, state, visitor, 7)).toBe(Math.ceil(41 * 1.5));
+    expect(rentDue(GAME_DATA, state, visitor, 7)).toBe(Math.ceil(35 * 1.5));
   });
 
   it('1.4.5 in a Tết round, market rent is not multiplied', () => {
