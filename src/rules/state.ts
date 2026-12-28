@@ -51,6 +51,10 @@ export type Stage =
   | { readonly kind: 'roll'; readonly dice: 1 | 2 }
   | { readonly kind: 'buy'; readonly space: number }
   | { readonly kind: 'auction'; readonly auction: Auction }
+  /** Vé máy bay: the player chooses any space to move to (rule 3.6). */
+  | { readonly kind: 'choose'; readonly collectSalary: boolean }
+  /** Giải tỏa mặt bằng: the player must sell one level (rule 3.6). */
+  | { readonly kind: 'sellLevel' }
   /** A step is being carried out. `next` is the stage to enter when its payments are settled (null: finish the dice steps). */
   | { readonly kind: 'resolving'; readonly next: { readonly kind: 'roll'; readonly dice: 1 | 2 } | null }
   | { readonly kind: 'after' };

@@ -4,6 +4,7 @@
 import type { GameData, StreetSpace } from './game-data.ts';
 import { isTetRound } from './calendar.ts';
 import { cityStreets, ownsWholeCity } from './city.ts';
+import { keptWithBenefit, useKept } from './cards.ts';
 import { adjustCash } from './money.ts';
 import { fail, getPlayer, getProperty, inBusinessStep, ok, patchProperty, type GameState, type Outcome, type PlayerId } from './state.ts';
 
@@ -46,9 +47,12 @@ export function buildFor(data: GameData, state: GameState, owner: PlayerId, spac
   if (whole && !evenAfter(data, state, street.group, space, level)) {
     return fail('even-building rule: the city would be uneven');
   }
-  const cost = levelCost(street, level);
+  // A kept card "Thợ quen" makes the next single level cost half, rounded up, and is then discarded.
+  const discount = keptWithBenefit(data, state, owner, 'halfNextBuild');
+  const cost = discount ? Math.ceil(levelCost(street, level) / 2) : levelCost(street, level);
   if (getPlayer(state, owner).cash < cost) return fail('not enough cash to build');
-  return ok(adjustCash(patchProperty(state, space, { buildLevel: level }), owner, -cost));
+  const built = adjustCash(patchProperty(state, space, { buildLevel: level }), owner, -cost);
+  return ok(discount ? useKept(built, owner, discount) : built);
 }
 
 /** Sells one level back to the bank for `owner` (rule 1.6 item 4). */
@@ -73,11 +77,11 @@ export function build(data: GameData, state: GameState, space: number): Outcome 
   return buildFor(data, state, state.turn.player, space);
 }
 
-/** Action: sell one level on the turn player's street, in business steps or at the buy step. */
+/** Action: sell one level on the turn player's street, in business steps, at the buy step, or when a card asks. */
 export function sell(data: GameData, state: GameState, space: number): Outcome {
   const kind = state.turn.stage.kind;
-  if (!inBusinessStep(state) && kind !== 'buy') {
-    return fail('buildings are sold only in business steps, or at the buy step to raise cash');
+  if (!inBusinessStep(state) && kind !== 'buy' && kind !== 'sellLevel') {
+    return fail('buildings are sold only in business steps, at the buy step, or when a card asks');
   }
   return sellFor(data, state, state.turn.player, space);
 }

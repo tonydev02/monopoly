@@ -1,5 +1,5 @@
 // Test builders for game states. They hold no rules of their own.
-import { GAME_DATA } from './game-data.ts';
+import { GAME_DATA, type DeckId } from './game-data.ts';
 import {
   createGame,
   getPlayer,
@@ -12,7 +12,7 @@ import {
   type Stage,
   type TurnState,
 } from './state.ts';
-import type { Action } from './turn.ts';
+import { applyAction, type Action } from './turn.ts';
 
 export function newGame(playerCount = 2, seed = 1): GameState {
   return createGame(GAME_DATA, { seed, playerCount });
@@ -68,7 +68,14 @@ export function withCharge(state: GameState, charge: Charge): GameState {
  * It pays debts by autoLiquidate, buys what it can afford, and ends each turn.
  */
 export function chooseAction(state: GameState): Action {
-  if (state.charges.length > 0) return { type: 'autoLiquidate' };
+  if (state.charges.length > 0) {
+    const owed = state.charges[0];
+    const cancels = owed?.kind === 'rent' && getPlayer(state, owed.from).kept.some((card) => {
+      const effect = GAME_DATA.decks[card.deck][card.index]?.effect;
+      return effect?.kind === 'keep' && effect.benefit === 'cancelRentOwed';
+    });
+    return cancels ? { type: 'useRentCard' } : { type: 'autoLiquidate' };
+  }
   const stage = state.turn.stage;
   const me = getPlayer(state, state.turn.player);
   switch (stage.kind) {
@@ -95,6 +102,13 @@ export function chooseAction(state: GameState): Action {
     }
     case 'after':
       return { type: 'endTurn' };
+    case 'choose':
+      return { type: 'chooseSpace', space: (me.position + 7) % GAME_DATA.spaces.length };
+    case 'sellLevel':
+      for (let space = 0; space < GAME_DATA.spaces.length; space++) {
+        if (applyAction(GAME_DATA, state, { type: 'sell', space }).ok) return { type: 'sell', space };
+      }
+      throw new Error('no building to sell');
     default:
       throw new Error(`the policy has no action for the ${stage.kind} stage`);
   }
@@ -103,4 +117,13 @@ export function chooseAction(state: GameState): Action {
 function spacePrice(space: number): number {
   const entry = GAME_DATA.spaces[space];
   return entry && 'price' in entry ? entry.price : 0;
+}
+
+/** Puts one card on top of its deck; the other cards keep their order. */
+export function withDeckTop(state: GameState, deck: DeckId, index: number): GameState {
+  const piles = state.decks[deck];
+  return {
+    ...state,
+    decks: { ...state.decks, [deck]: { draw: [index, ...piles.draw.filter((i) => i !== index)], discard: piles.discard } },
+  };
 }

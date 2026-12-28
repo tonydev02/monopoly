@@ -1,7 +1,7 @@
 // What a space does to the player who lands on it (turn step 4): corners (rule 1.9) and fees (rule 1.10).
 // Rent and fees are owed as charges, so a player who cannot pay goes into debt (rule 1.11).
-// Decks are not handled here: rules 1.10 items 3 and 4 (cards) are a later Issue.
 import type { GameData } from './game-data.ts';
+import { drawAndApply } from './cards.ts';
 import { addCharge } from './money.ts';
 import { rentDue } from './rent.ts';
 import { countOwnedBy } from './owned.ts';
@@ -54,7 +54,7 @@ export function landOn(data: GameData, state: GameState, space: number): GameSta
     case 'fee':
       return chargeBank(state, entry.fee === 'toll' ? data.tollFee : propertyTaxDue(data, state));
     case 'deck':
-      return state;
+      return drawAndApply(data, state, entry.deck, (next, space) => landOn(data, next, space));
     case 'street':
     case 'station':
     case 'market':

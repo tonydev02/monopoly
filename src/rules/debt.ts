@@ -5,6 +5,7 @@ import type { GameData, Space } from './game-data.ts';
 import { completeSteps } from './advance.ts';
 import { saleValue, sellFor } from './build.ts';
 import { cityStreets } from './city.ts';
+import { keptWithBenefit, useKept } from './cards.ts';
 import { mortgageFor } from './mortgage.ts';
 import { payBank, transfer } from './money.ts';
 import { priceAt } from './property.ts';
@@ -105,6 +106,8 @@ export function settleCharges(data: GameData, state: GameState): GameState {
       current = dropFirstCharge(pay(current, charge));
     } else if (raisable(data, current, charge.from) >= charge.amount) {
       return current;
+    } else if (charge.kind === 'rent' && keptWithBenefit(data, current, charge.from, 'cancelRentOwed')) {
+      return current; // the debtor may cancel this rent with a kept card (useRentCard)
     } else {
       current = goOut(data, current, charge.from);
     }
@@ -196,4 +199,15 @@ export function autoLiquidate(data: GameData, state: GameState): Outcome {
   }
   if (getPlayer(current, id).cash < amount) return fail('even selling and mortgaging everything would not cover this');
   return ok(settleCharges(data, current));
+}
+
+/** Debt: cancels the rent owed, with a kept "Khách quen" card (rule 3.5). */
+export function useRentCard(data: GameData, state: GameState): Outcome {
+  const id = debtorOf(state);
+  const charge = state.charges[0];
+  if (id === null || !charge) return fail('there is no debt');
+  if (charge.kind !== 'rent') return fail('only a rent can be cancelled');
+  const card = keptWithBenefit(data, state, id, 'cancelRentOwed');
+  if (!card) return fail('you hold no card that cancels a rent');
+  return ok(settleCharges(data, dropFirstCharge(useKept(state, id, card))));
 }

@@ -3,7 +3,8 @@ import type { GameData } from './game-data.ts';
 import { advanceTurn } from './advance.ts';
 import { bid, buy, decline, passBid } from './buying.ts';
 import { build, sell } from './build.ts';
-import { autoLiquidate, raiseByMortgage, raiseBySale, settleCharges } from './debt.ts';
+import { keptWithBenefit, moveForward, useKept } from './cards.ts';
+import { autoLiquidate, raiseByMortgage, raiseBySale, settleCharges, useRentCard } from './debt.ts';
 import { addCharge, adjustCash } from './money.ts';
 import { mortgage, redeem } from './mortgage.ts';
 import { landOn } from './landing.ts';
@@ -18,7 +19,7 @@ import {
   type Stage,
 } from './state.ts';
 
-export type RoadChoice = 'xe-om' | 'lose-roll' | 'tunnel' | 'take-pass';
+export type RoadChoice = 'xe-om' | 'lose-roll' | 'tunnel' | 'take-pass' | 'use-card';
 
 export type Action =
   | { readonly type: 'road'; readonly choice: RoadChoice }
@@ -32,10 +33,22 @@ export type Action =
   | { readonly type: 'mortgage'; readonly space: number }
   | { readonly type: 'redeem'; readonly space: number }
   | { readonly type: 'autoLiquidate' }
+  | { readonly type: 'useRentCard' }
+  | { readonly type: 'chooseSpace'; readonly space: number }
   | { readonly type: 'endTurn' };
 
 /** While a payment is owed, the debtor may only raise money (rule 1.11). */
-const DEBT_ACTIONS: readonly Action['type'][] = ['sell', 'mortgage', 'autoLiquidate'];
+const DEBT_ACTIONS: readonly Action['type'][] = ['sell', 'mortgage', 'autoLiquidate', 'useRentCard'];
+
+/** Vé máy bay: the player lands on the space chosen (rule 3.6). */
+function chooseSpace(data: GameData, state: GameState, space: number): Outcome {
+  const stage = state.turn.stage;
+  if (stage.kind !== 'choose') return fail('there is no space to choose');
+  if (!Number.isInteger(space) || space < 0 || space >= data.spaces.length) return fail('no such space');
+  if (space === getPlayer(state, state.turn.player).position) return fail('choose a space other than the one you are on');
+  const resolving = withStage(state, { kind: 'resolving', next: null });
+  return ok(settleCharges(data, moveForward(data, resolving, space, stage.collectSalary, (s, to) => landOn(data, s, to))));
+}
 
 function clearRoad(state: GameState): GameState {
   const id = state.turn.player;
@@ -51,9 +64,16 @@ function settleRoad(data: GameData, state: GameState, choice: RoadChoice): Outco
   if (state.turn.stage.kind !== 'road') return fail('there is no road trouble to settle');
   const id = state.turn.player;
   const road = getPlayer(state, id).road;
-  const offered: readonly RoadChoice[] =
+  const offeredHere: readonly RoadChoice[] =
     road === 'jam' ? ['xe-om', 'lose-roll'] : road === 'pass' ? ['tunnel', 'take-pass'] : [];
+  const card = keptWithBenefit(data, state, id, 'cancelRoadDelay');
+  const offered = card ? [...offeredHere, 'use-card' as const] : offeredHere;
   if (!offered.includes(choice)) return fail('that choice is not offered for this road trouble');
+  if (choice === 'use-card') {
+    // Xe ôm quen: cancel the delay without paying, and roll normally (rule 3.5).
+    if (!card) return fail('you hold no card that cancels a road delay');
+    return ok(withStage(clearRoad(useKept(state, id, card)), { kind: 'roll', dice: 2 }));
+  }
   const rollNext: Stage = { kind: 'resolving', next: { kind: 'roll', dice: 2 } };
   switch (choice) {
     case 'xe-om':
@@ -131,14 +151,23 @@ export function applyAction(data: GameData, state: GameState, action: Action): O
       return passBid(state);
     case 'build':
       return build(data, state, action.space);
-    case 'sell':
-      return inDebt ? raiseBySale(data, state, action.space) : sell(data, state, action.space);
+    case 'sell': {
+      if (inDebt) return raiseBySale(data, state, action.space);
+      const sold = sell(data, state, action.space);
+      if (!sold.ok || state.turn.stage.kind !== 'sellLevel') return sold;
+      // Giải tỏa mặt bằng: one level sold completes the card.
+      return ok(settleCharges(data, withStage(sold.state, { kind: 'resolving', next: null })));
+    }
     case 'mortgage':
       return inDebt ? raiseByMortgage(data, state, action.space) : mortgage(data, state, action.space);
     case 'redeem':
       return redeem(data, state, action.space);
     case 'autoLiquidate':
       return autoLiquidate(data, state);
+    case 'useRentCard':
+      return useRentCard(data, state);
+    case 'chooseSpace':
+      return chooseSpace(data, state, action.space);
     case 'endTurn':
       return endTurn(data, state);
   }
