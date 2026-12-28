@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_DATA } from '../rules/game-data.ts';
-import { cellOf } from './layout.ts';
 import {
   buildingAnchor,
   cellCentre,
+  cellOf,
   cornerPropCentre,
   isCorner,
   labelPlacement,
   nameDirection,
   pieceDirection,
   stripBand,
+  TILE_HALF,
   tokenSlot,
   type Point,
 } from './layout.ts';
@@ -34,11 +35,11 @@ function overlaps(a: Box, b: Box): boolean {
   return a.x0 < b.x1 - eps && b.x0 < a.x1 - eps && a.z0 < b.z1 - eps && b.z0 < a.z1 - eps;
 }
 
-/** The name's box, in world units: one label cell is one tile, so the box is its share of a tile, moved. */
+/** The name's box, in world units, from the tile's centre. */
 function labelBox(index: number): Box {
   const centre = cellCentre(index);
   const place = labelPlacement(index);
-  return around({ x: centre.x + place.dx, z: centre.z + place.dy }, place.width / 2, place.height / 2);
+  return around({ x: centre.x + place.dx, z: centre.z + place.dz }, place.width / 2, place.height / 2);
 }
 
 describe('label placement', () => {
@@ -46,8 +47,8 @@ describe('label placement', () => {
     for (let index = 0; index < 36; index++) {
       const name = nameDirection(index);
       if (isCorner(index)) {
-        expect(name.z).toBe(1);
-        expect(name.x).not.toBe(0);
+        // A corner's name always lies on the edge nearest the camera.
+        expect(name).toEqual({ x: 0, z: 1 });
       } else if (cellOf(index).side === 0 || cellOf(index).side === 2) {
         expect(name).toEqual({ x: 0, z: 1 });
       } else {
@@ -78,26 +79,32 @@ describe('label placement', () => {
     for (let index = 0; index < 36; index++) {
       const centre = cellCentre(index);
       const box = labelBox(index);
-      expect(box.x0).toBeGreaterThanOrEqual(centre.x - 0.5 - 1e-9);
-      expect(box.x1).toBeLessThanOrEqual(centre.x + 0.5 + 1e-9);
-      expect(box.z0).toBeGreaterThanOrEqual(centre.z - 0.5 - 1e-9);
-      expect(box.z1).toBeLessThanOrEqual(centre.z + 0.5 + 1e-9);
+      expect(box.x0).toBeGreaterThanOrEqual(centre.x - TILE_HALF - 1e-9);
+      expect(box.x1).toBeLessThanOrEqual(centre.x + TILE_HALF + 1e-9);
+      expect(box.z0).toBeGreaterThanOrEqual(centre.z - TILE_HALF - 1e-9);
+      expect(box.z1).toBeLessThanOrEqual(centre.z + TILE_HALF + 1e-9);
     }
   });
 });
 
 describe('piece and building footprints', () => {
-  const TOKEN_HALF = 0.1;
-  const BUILDING_HALF = { x: 0.16, z: 0.13 };
-  const PROP_HALF = 0.1;
+  // Half sizes in world units: a token is about 60 percent of a tile wide (design section 5.1); a tube house is
+  // 0.3 wide and 0.28 deep; a corner prop fills most of its corner (see pieces.ts and buildings.ts).
+  // A token is wide along the edge it stands on: across x on a row, across z on a column (table.ts turns it).
+  const TOKEN_WIDE = 0.28;
+  const TOKEN_DEEP = 0.13;
+  const BUILDING_HALF = { x: 0.15, z: 0.14 };
+  const PROP_HALF = { x: 0.4, z: 0.3 };
+  const tokenHalf = (index: number) => (pieceDirection(index).x === 0 ? { x: TOKEN_WIDE, z: TOKEN_DEEP } : { x: TOKEN_DEEP, z: TOKEN_WIDE });
 
   it('keeps every token on its tile', () => {
     for (let index = 0; index < GAME_DATA.spaces.length; index++) {
       const centre = cellCentre(index);
       for (let seat = 0; seat < 4; seat++) {
         const slot = tokenSlot(index, seat);
-        expect(Math.abs(slot.x - centre.x) + TOKEN_HALF).toBeLessThanOrEqual(0.5 + 1e-6);
-        expect(Math.abs(slot.z - centre.z) + TOKEN_HALF).toBeLessThanOrEqual(0.5 + 1e-6);
+        const half = tokenHalf(index);
+        expect(Math.abs(slot.x - centre.x) + half.x).toBeLessThanOrEqual(TILE_HALF + 1e-6);
+        expect(Math.abs(slot.z - centre.z) + half.z).toBeLessThanOrEqual(TILE_HALF + 1e-6);
       }
     }
   });
@@ -108,7 +115,8 @@ describe('piece and building footprints', () => {
       const name = labelBox(index);
       for (let seat = 0; seat < 4; seat++) {
         const slot = tokenSlot(index, seat);
-        expect(overlaps(name, around(slot, TOKEN_HALF, TOKEN_HALF)), `space ${index} seat ${seat}`).toBe(false);
+        const half = tokenHalf(index);
+        expect(overlaps(name, around(slot, half.x, half.z)), `space ${index} seat ${seat}`).toBe(false);
       }
       const anchor = buildingAnchor(index);
       const dir = pieceDirection(index);
@@ -123,9 +131,9 @@ describe('piece and building footprints', () => {
     for (let index = 0; index < GAME_DATA.spaces.length; index++) {
       if (!isCorner(index)) continue;
       const name = labelBox(index);
-      expect(overlaps(name, around(cornerPropCentre(index), PROP_HALF, PROP_HALF)), `corner ${index} prop`).toBe(false);
+      expect(overlaps(name, around(cornerPropCentre(index), PROP_HALF.x, PROP_HALF.z)), `corner ${index} prop`).toBe(false);
       for (let seat = 0; seat < 4; seat++) {
-        expect(overlaps(name, around(tokenSlot(index, seat), TOKEN_HALF, TOKEN_HALF)), `corner ${index} seat ${seat}`).toBe(false);
+        expect(overlaps(name, around(tokenSlot(index, seat), TOKEN_WIDE, TOKEN_DEEP)), `corner ${index} seat ${seat}`).toBe(false);
       }
     }
   });
@@ -136,8 +144,9 @@ describe('piece and building footprints', () => {
     for (let index = 0; index < GAME_DATA.spaces.length; index++) {
       const name = labelBox(index);
       const footprints: Box[] = [];
-      for (let seat = 0; seat < 4; seat++) footprints.push(around(tokenSlot(index, seat), TOKEN_HALF, TOKEN_HALF));
-      if (isCorner(index)) footprints.push(around(cornerPropCentre(index), PROP_HALF, PROP_HALF));
+      const half = tokenHalf(index);
+      for (let seat = 0; seat < 4; seat++) footprints.push(around(tokenSlot(index, seat), half.x, half.z));
+      if (isCorner(index)) footprints.push(around(cornerPropCentre(index), PROP_HALF.x, PROP_HALF.z));
       else footprints.push(around(buildingAnchor(index), BUILDING_HALF.x, BUILDING_HALF.z));
       for (const footprint of footprints) {
         const sharesX = footprint.x0 < name.x1 - 1e-9 && name.x0 < footprint.x1 - 1e-9;

@@ -17,7 +17,7 @@ import {
 import type { Group as CityGroup, Space } from '../rules/game-data.ts';
 import { KIND_BY_LEVEL, buildingGeometry, type BuildKind } from './buildings.ts';
 import { CALENDAR_SIZE, CALENDAR_SPOT, DICE_SPOTS, decorGeometry } from './centre.ts';
-import { buildingAnchor, nameDirection, tokenSlot, type Point } from './layout.ts';
+import { buildingAnchor, nameDirection, tokenSlot, tokenYaw, type Point } from './layout.ts';
 import { easeInOut, easeOutBack, type Motion } from './motion.ts';
 import { TUBE_PASTELS } from './palette.ts';
 import { dieGeometry, restingOrientation, TOKEN_KINDS, tokenGeometry } from './pieces.ts';
@@ -32,8 +32,8 @@ const TOKEN_Y = 0.02;
 const DIE_Y = 0.02;
 const SHADOW_Y = 0.026;
 const SHADOW_OPACITY = 0.2;
-const TOKEN_SHADOW_RADIUS = 0.1;
-const DIE_SHADOW_RADIUS = 0.14;
+const TOKEN_SHADOW_RADIUS = 0.22;
+const DIE_SHADOW_RADIUS = 0.2;
 const SEATS = 4;
 const DICE = 2;
 const SPACE_COUNT = 36;
@@ -205,6 +205,7 @@ export class Table {
     if (space !== null) {
       const at = tokenSlot(space, seat);
       token.position.set(at.x, TOKEN_Y, at.z);
+      token.rotation.y = tokenYaw(space);
     }
     this.writeShadow(seat, space === null ? null : tokenSlot(space, seat), TOKEN_SHADOW_RADIUS, 1);
   }
@@ -219,6 +220,7 @@ export class Table {
           const from = { x: token.position.x, z: token.position.z };
           const to = tokenSlot(space, seat);
           token.visible = true;
+          token.rotation.y = tokenYaw(space);
           this.tokenSpace[seat] = space;
           return this.deps.motion.play(HOP_MS, (progress) => {
             const t = easeInOut(progress);

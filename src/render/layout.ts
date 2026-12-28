@@ -3,6 +3,18 @@
 // The board is a 10 x 10 grid of cells. The 36 spaces run clockwise around the outer ring,
 // nine per side; each corner space starts its side (indices 0, 9, 18 and 27).
 // World units: one cell is 1 unit, and the board is centred on the origin in the XZ plane.
+//
+// Each street tile is split into three bands across its depth (design section 5.1), each on its own side:
+//   - the group strip, on the inner edge (STRIP_DEPTH deep);
+//   - the name, in a band on the outer side of the tile (the side nearest the camera on the bottom edge);
+//   - the pieces and buildings, in the band between them.
+// On the top row the name and the strip swap sides: the name stays on the side nearest the camera, so the pieces
+// stand behind it (further from the camera), and the strip stays on the inner edge.
+
+/** The gap left between neighbouring tiles, and the tile's half-width without it. */
+export const TILE_GAP = 0.06;
+export const TILE_HALF = (1 - TILE_GAP) / 2;
+export const TILE_SIZE = 2 * TILE_HALF;
 
 export const GRID = 10;
 export const HALF = GRID / 2;
@@ -119,12 +131,11 @@ export function isCorner(index: number): boolean {
 }
 
 /**
- * Which way a tile's name moves, as a unit step on each axis. The camera looks from +z, so the rows along the
- * bottom and top edges move their names toward the camera (+z), and the columns move theirs toward the outer edge.
- * A corner moves its name toward the camera and outward along x.
+ * Which way a tile's name lies from its centre, as a unit step. The camera looks from +z, so a name moves toward the
+ * camera (+z) on the bottom and top rows, and outward on the columns. A corner's name always lies on the +z edge.
  */
 export function nameDirection(index: number): Point {
-  if (isCorner(index)) return { x: Math.sign(cellCentre(index).x), z: 1 };
+  if (isCorner(index)) return { x: 0, z: 1 };
   switch (cellOf(index).side) {
     case 0:
     case 2:
@@ -137,120 +148,145 @@ export function nameDirection(index: number): Point {
 }
 
 /**
- * Which way a tile's pieces and buildings stand from its centre: the opposite of the name on the rows (so they
- * sit further from the camera than the name, and their height projects onto nothing), and inward on the columns.
+ * Which way a tile's pieces and buildings lie from its centre: the opposite of the name. Pieces stand further from
+ * the camera than the name, so they never cover it.
  */
 export function pieceDirection(index: number): Point {
-  if (isCorner(index)) return { x: -Math.sign(cellCentre(index).x), z: -1 };
-  switch (cellOf(index).side) {
-    case 0:
-    case 2:
-      return { x: 0, z: -1 };
-    case 1:
-      return { x: 1, z: 0 };
-    default:
-      return { x: -1, z: 0 };
-  }
+  const name = nameDirection(index);
+  return { x: -name.x, z: -name.z };
+}
+
+/** Distances from a street tile's centre, along its name and piece directions, and the depth of each band. */
+interface Bands {
+  readonly nameAt: number;
+  readonly nameDepth: number;
+  readonly pieceAt: number;
+  readonly pieceDepth: number;
 }
 
 /**
- * Where a token stands on a tile, by seat (0 to 3). Pieces and buildings sit on the inner side of a street,
- * where the group strip is; the name sits on the outer side, so nothing stands in front of a label.
- * Corners keep their name in the outer quadrant and the pieces in the inner one.
+ * The bands of a street. On the bottom and the columns the name is outermost and the pieces sit beside the strip.
+ * On the top row the strip is on the name's side, so the name takes the band next to it and the pieces go outward.
  */
-const STREET_SLOTS: readonly { readonly along: number; readonly inward: number }[] = [
-  { along: -0.34, inward: 0.36 },
-  { along: 0.34, inward: 0.36 },
-  { along: -0.34, inward: 0.26 },
-  { along: 0.34, inward: 0.26 },
-];
-const CORNER_SLOTS: readonly { readonly x: number; readonly z: number }[] = [
-  { x: 0.38, z: 0.38 },
-  { x: 0.38, z: 0.12 },
-  { x: 0.12, z: 0.38 },
-  { x: 0.38, z: 0.0 },
-];
-/** Depth of a building's centre on a street, measured from the tile's centre in its piece direction. */
-const BUILDING_INWARD = 0.33;
-/** Centre of a corner's prop, measured from the corner's centre on both axes in its piece direction. */
-const CORNER_PROP_INWARD = 0.18;
-/**
- * Label placement, as shares of the label cell. A street's name is wider along the edge than across it, so it
- * clears the group strip on the inner edge and leaves room for the pieces behind it. A corner's name is square.
- */
-const STREET_LABEL = { shift: 0.12, along: 0.66, across: 0.46 } as const;
-const CORNER_LABEL = { shift: 0.22, along: 0.44, across: 0.44 } as const;
-/** The group strip runs along the inner edge of a street, this far in (world units). */
-export const STRIP_DEPTH = 0.14;
+const STREET_BANDS: Readonly<Record<'name-outer' | 'name-inner', Bands>> = {
+  'name-outer': { nameAt: 0.26, nameDepth: 0.4, pieceAt: 0.17, pieceDepth: 0.4 },
+  'name-inner': { nameAt: 0.13, nameDepth: 0.36, pieceAt: 0.25, pieceDepth: 0.4 },
+};
 
-/** A point `inward` units from a tile's centre in its piece direction, and `along` units across it. */
-function pieceOffset(index: number, along: number, inward: number): Point {
+/** The group strip on the inner edge of a street, this far in from the tile's edge (world units). */
+export const STRIP_DEPTH = 0.14;
+/** The longest a name's line runs across its tile (world units): what is left of the tile at each end. */
+const NAME_RUN = 0.84;
+
+function bandsOf(index: number): Bands {
+  return cellOf(index).side === 2 ? STREET_BANDS['name-inner'] : STREET_BANDS['name-outer'];
+}
+
+/** A point `along` units across a tile from its centre, and `inward` units along the piece direction. */
+function pieceOffset(index: number, across: number, along: number): Point {
   const centre = cellCentre(index);
   const dir = pieceDirection(index);
-  return { x: centre.x + dir.x * inward + dir.z * along, z: centre.z + dir.z * inward + dir.x * along };
+  return { x: centre.x + dir.x * along + dir.z * across, z: centre.z + dir.z * along + dir.x * across };
 }
+
+/**
+ * Where a token stands on a tile, by seat (0 to 3). Two seats share each row across the tile, and the two rows lie one
+ * behind the other on the piece side. A token is about 60 percent of a tile wide, so two side by side overlap a little.
+ */
+const STREET_SLOTS: readonly { readonly across: number; readonly row: number }[] = [
+  { across: -0.17, row: 0 },
+  { across: 0.17, row: 0 },
+  { across: -0.17, row: 1 },
+  { across: 0.17, row: 1 },
+];
+const CORNER_SLOTS: readonly { readonly x: number; readonly z: number }[] = [
+  { x: -0.17, z: -0.2 },
+  { x: 0.17, z: -0.2 },
+  { x: -0.17, z: 0.0 },
+  { x: 0.17, z: 0.0 },
+];
+/** Distance between the two seat rows on a street. */
+const ROW_STEP = 0.14;
+
+/** Corner prop: its centre on the piece side of the tile, and the name band on the +z edge. */
+const CORNER_PROP_ALONG = -0.1;
+const CORNER_NAME = { z: 0.335, depth: 0.27, width: 0.84 } as const;
 
 export function tokenSlot(index: number, seat: number): Point {
   if (!Number.isInteger(seat) || seat < 0 || seat > 3) throw new RangeError(`seat ${seat} is outside 0..3`);
   if (isCorner(index)) {
     const slot = CORNER_SLOTS[seat]!;
     const centre = cellCentre(index);
-    const dir = pieceDirection(index);
-    return { x: centre.x + dir.x * slot.x, z: centre.z + dir.z * slot.z };
+    return { x: centre.x + slot.x, z: centre.z + CORNER_PROP_ALONG + slot.z };
   }
   const slot = STREET_SLOTS[seat]!;
-  return pieceOffset(index, slot.along, slot.inward);
+  const bands = bandsOf(index);
+  return pieceOffset(index, slot.across, bands.pieceAt + ROW_STEP * (slot.row - 0.5));
+}
+
+/**
+ * How a token turns on a tile: a token is wide across x, so on a column (sides 1 and 3) it turns a quarter, to be
+ * wide along the edge it stands on.
+ */
+export function tokenYaw(index: number): number {
+  const side = cellOf(index).side;
+  return !isCorner(index) && (side === 1 || side === 3) ? Math.PI / 2 : 0;
 }
 
 /** Centre of a street's building footprint. */
 export function buildingAnchor(index: number): Point {
-  return pieceOffset(index, 0, BUILDING_INWARD);
+  return pieceOffset(index, 0, bandsOf(index).pieceAt);
 }
 
 /** Centre of a corner's prop. */
 export function cornerPropCentre(index: number): Point {
   const centre = cellCentre(index);
-  const dir = pieceDirection(index);
-  return { x: centre.x + dir.x * CORNER_PROP_INWARD, z: centre.z + dir.z * CORNER_PROP_INWARD };
+  return { x: centre.x, z: centre.z + CORNER_PROP_ALONG };
 }
 
 /**
- * Where the name sits in its label cell, in cell fractions (x to the right, y down, as on the canvas), and the size
- * of its box in the same fractions. The board's +x is the canvas's right and its +z is down.
+ * Where a name sits, in world units from the tile's centre (x right, z toward the camera), and the size of its box.
+ * `turn` is 1 when the name runs along the column, so a column's name reads up the board (a quarter turn).
  */
 export function labelPlacement(index: number): {
   readonly dx: number;
-  readonly dy: number;
+  readonly dz: number;
   readonly width: number;
   readonly height: number;
+  readonly turn: 0 | 1;
 } {
-  const dir = nameDirection(index);
   if (isCorner(index)) {
-    const rule = CORNER_LABEL;
-    return { dx: dir.x * rule.shift, dy: dir.z * rule.shift, width: rule.along, height: rule.across };
+    return { dx: 0, dz: CORNER_NAME.z, width: CORNER_NAME.width, height: CORNER_NAME.depth, turn: 0 };
   }
-  const rule = STREET_LABEL;
-  // Along the edge: x on a row, z on a column. Across it: the other axis.
-  const alongX = dir.z !== 0;
+  const dir = nameDirection(index);
+  const bands = bandsOf(index);
+  // The name's band is `nameDepth` deep, measured along nameDirection; the text runs for `run` across the tile.
+  const run = NAME_RUN;
+  const alongRows = dir.z !== 0;
   return {
-    dx: dir.x * rule.shift,
-    dy: dir.z * rule.shift,
-    width: alongX ? rule.along : rule.across,
-    height: alongX ? rule.across : rule.along,
+    dx: dir.x * bands.nameAt,
+    dz: dir.z * bands.nameAt,
+    width: alongRows ? run : bands.nameDepth,
+    height: alongRows ? bands.nameDepth : run,
+    turn: alongRows ? 0 : 1,
   };
 }
 
 /** The group strip on a street: its band along the inner edge, in world units. Streets only. */
 export function stripBand(index: number): { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number } {
   const centre = cellCentre(index);
-  const dir = pieceDirection(index);
-  if (dir.z !== 0) {
-    // A row: the strip runs the full width of the tile, and STRIP_DEPTH deep from its inner edge.
-    const inner = centre.z + dir.z * 0.5;
-    const outer = inner - dir.z * STRIP_DEPTH;
-    return { x0: centre.x - 0.5, x1: centre.x + 0.5, z0: Math.min(inner, outer), z1: Math.max(inner, outer) };
+  const x0 = centre.x - TILE_HALF;
+  const x1 = centre.x + TILE_HALF;
+  const z0 = centre.z - TILE_HALF;
+  const z1 = centre.z + TILE_HALF;
+  switch (innerEdge(cellOf(index).side)) {
+    case 'z0':
+      return { x0, x1, z0, z1: z0 + STRIP_DEPTH };
+    case 'z1':
+      return { x0, x1, z0: z1 - STRIP_DEPTH, z1 };
+    case 'x0':
+      return { x0, x1: x0 + STRIP_DEPTH, z0, z1 };
+    default:
+      return { x0: x1 - STRIP_DEPTH, x1, z0, z1 };
   }
-  const inner = centre.x + dir.x * 0.5;
-  const outer = inner - dir.x * STRIP_DEPTH;
-  return { x0: Math.min(inner, outer), x1: Math.max(inner, outer), z0: centre.z - 0.5, z1: centre.z + 0.5 };
 }

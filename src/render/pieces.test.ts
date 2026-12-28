@@ -4,22 +4,36 @@ import { GAME_DATA } from '../rules/game-data.ts';
 import { buildingGeometry, KIND_BY_LEVEL } from './buildings.ts';
 import { decorGeometry } from './centre.ts';
 import { triangleCount } from './parts.ts';
-import { dieGeometry, faceNormal, restingOrientation, topValue, TOKEN_KINDS, tokenGeometry } from './pieces.ts';
+import { DIE_SIZE, dieGeometry, faceNormal, restingOrientation, SEAT_COLOURS, topValue, TOKEN_KINDS, tokenGeometry } from './pieces.ts';
+import { Color } from 'three';
 
 // Budgets from design section 5.2: a token under 1,500 triangles, a building under 400, the board about 5,000.
 const TOKEN_TRIANGLES = 1500;
 const BUILDING_TRIANGLES = 400;
 
 describe('the tokens', () => {
-  it.each(TOKEN_KINDS)('%s fits a tile slot and stays within the triangle budget', (kind) => {
+  it.each(TOKEN_KINDS)('%s is about 60 percent of a tile wide and fits its band, within the triangle budget', (kind) => {
     const geometry = tokenGeometry(kind);
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
     expect(triangleCount(geometry)).toBeLessThan(TOKEN_TRIANGLES);
-    expect(box.max.y).toBeLessThanOrEqual(0.4);
-    expect(box.min.y).toBeCloseTo(0, 6);
-    expect(box.max.x - box.min.x).toBeLessThanOrEqual(0.24);
-    expect(box.max.z - box.min.z).toBeLessThanOrEqual(0.24);
+    expect(box.max.y).toBeLessThanOrEqual(0.42);
+    // Round parts are faceted, so a wheel's lowest edge can sit a little above the base: within a centimetre.
+    expect(Math.abs(box.min.y)).toBeLessThan(0.01);
+    // A tile is one unit less its gap (0.94): 60 percent of that is about 0.56.
+    expect(box.max.x - box.min.x).toBeGreaterThanOrEqual(0.5);
+    expect(box.max.x - box.min.x).toBeLessThanOrEqual(0.6);
+    // Across a band of 0.38 to 0.42 (layout.ts), the ring included.
+    expect(box.max.z - box.min.z).toBeLessThanOrEqual(0.34);
+  });
+
+  it.each(TOKEN_KINDS.map((kind, seat) => [kind, seat] as const))('%s has its seat colour in its ring', (kind, seat) => {
+    const colours = tokenGeometry(kind).getAttribute('color');
+    const want = new Color(SEAT_COLOURS[seat]!);
+    const found = Array.from({ length: colours.count }, (_, v) => v).some(
+      (v) => Math.abs(colours.getX(v) - want.r) < 1e-4 && Math.abs(colours.getY(v) - want.g) < 1e-4 && Math.abs(colours.getZ(v) - want.b) < 1e-4,
+    );
+    expect(found).toBe(true);
   });
 
   it('has no NaN in any vertex', () => {
@@ -50,7 +64,7 @@ describe('the dice', () => {
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
     expect(box.min.y).toBeGreaterThanOrEqual(-1e-6);
-    expect(box.max.y).toBeLessThanOrEqual(0.25);
+    expect(box.max.y).toBeLessThanOrEqual(DIE_SIZE + 0.01);
     expect(triangleCount(geometry)).toBeLessThan(TOKEN_TRIANGLES);
   });
 

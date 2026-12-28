@@ -3,15 +3,17 @@
 
 import type { Space } from '../rules/game-data.ts';
 import { INK, LACQUER, PAPER } from './palette.ts';
-import { labelPlacement, SHEET_CELL_PX, SHEET_CELLS, SHEET_PX, WHITE_PATCH } from './layout.ts';
+import { labelPlacement, SHEET_CELL_PX, SHEET_CELLS, SHEET_PX, TILE_SIZE, WHITE_PATCH } from './layout.ts';
 
 export const FONT_STACK =
   '"Segoe UI", "Helvetica Neue", Arial, "Noto Sans", "DejaVu Sans", "Liberation Sans", system-ui, sans-serif';
 
-const MAX_LINES = 4;
-const LARGEST_FONT_PX = 56;
-const SMALLEST_FONT_PX = 18;
-const LINE_HEIGHT = 1.2;
+/** At most three lines per name, so a name never reaches into the strip or the pieces. */
+const MAX_LINES = 3;
+const LARGEST_FONT_PX = 64;
+const SMALLEST_FONT_PX = 16;
+const LINE_HEIGHT = 1.12;
+const FONT_WEIGHT = 700;
 
 /** Greedy word wrap. A single word wider than the box is kept whole; the caller then tries a smaller size. */
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
@@ -38,7 +40,7 @@ interface Fit {
 /** The largest font size at which the name fits its box (width and height, in pixels) in at most MAX_LINES lines. */
 function fitName(ctx: CanvasRenderingContext2D, name: string, width: number, height: number): Fit {
   for (let fontPx = LARGEST_FONT_PX; fontPx >= SMALLEST_FONT_PX; fontPx -= 2) {
-    ctx.font = `600 ${fontPx}px ${FONT_STACK}`;
+    ctx.font = `${FONT_WEIGHT} ${fontPx}px ${FONT_STACK}`;
     const lines = wrap(ctx, name, width);
     const textHeight = lines.length * fontPx * LINE_HEIGHT;
     if (lines.length <= MAX_LINES && textHeight <= height) return { fontPx, lines };
@@ -63,6 +65,8 @@ export function paintLabelSheet(spaces: readonly Space[]): HTMLCanvasElement {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  // One pixel scale for the whole sheet: a tile's width in world units maps onto one label cell.
+  const scale = SHEET_CELL_PX / TILE_SIZE;
   spaces.forEach((space, index) => {
     const col = index % SHEET_CELLS;
     const row = Math.floor(index / SHEET_CELLS);
@@ -71,15 +75,21 @@ export function paintLabelSheet(spaces: readonly Space[]): HTMLCanvasElement {
     ctx.fillStyle = PAPER;
     ctx.fillRect(x, y, SHEET_CELL_PX, SHEET_CELL_PX);
 
-    // The name is moved toward the board's edge, away from where pieces and buildings stand (layout.ts).
-    const placement = labelPlacement(index);
-    const fit = fitName(ctx, space.name, SHEET_CELL_PX * placement.width, SHEET_CELL_PX * placement.height);
+    // A name is drawn in its own frame. A name on a column runs up the board, so its lines are the box's height.
+    const place = labelPlacement(index);
+    const boxWidth = place.width * scale;
+    const boxHeight = place.height * scale;
+    const lineWidth = place.turn ? boxHeight : boxWidth;
+    const blockHeight = place.turn ? boxWidth : boxHeight;
+    const fit = fitName(ctx, space.name, lineWidth, blockHeight);
     ctx.fillStyle = space.kind === 'corner' ? LACQUER : INK;
-    const cx = x + SHEET_CELL_PX / 2 + placement.dx * SHEET_CELL_PX;
-    const cy = y + SHEET_CELL_PX / 2 + placement.dy * SHEET_CELL_PX;
+    ctx.save();
+    ctx.translate(x + SHEET_CELL_PX / 2 + place.dx * scale, y + SHEET_CELL_PX / 2 + place.dz * scale);
+    if (place.turn) ctx.rotate(-Math.PI / 2);
     const step = fit.fontPx * LINE_HEIGHT;
-    const first = cy - ((fit.lines.length - 1) * step) / 2;
-    fit.lines.forEach((line, n) => ctx.fillText(line, cx, first + n * step));
+    const first = -((fit.lines.length - 1) * step) / 2;
+    fit.lines.forEach((line, n) => ctx.fillText(line, 0, first + n * step));
+    ctx.restore();
   });
 
   // The patch the strips sample: white, so the vertex colour shows through unchanged.
