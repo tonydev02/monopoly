@@ -3,7 +3,8 @@
 import { TOKEN_KINDS, type TokenKind } from '../render/pieces.ts';
 import { el, type Child } from './dom.ts';
 import { t } from './i18n.ts';
-import { languageSwitch, tokenLabel } from './panel.ts';
+import { languageSwitch, soundSwitch, tokenLabel } from './panel.ts';
+import type { Sound } from './sound.ts';
 
 export interface SeatChoice {
   bot: boolean;
@@ -73,6 +74,7 @@ export interface MenuHandlers {
   /** The number of players changed: the menu is drawn again. */
   readonly redraw: () => void;
   readonly start: (game: GameStart) => void;
+  readonly sound: Sound;
 }
 
 function resumePanel(offer: ResumeOffer): HTMLElement {
@@ -200,7 +202,7 @@ export function menuScreen(form: MenuForm, handlers: MenuHandlers, offer: Resume
       { className: 'menu-head' },
       el('h1', { className: 'menu-title', text: t('appName') }),
       el('p', { className: 'tagline', text: t('tagline') }),
-      languageSwitch(),
+      el('div', { className: 'head-controls' }, languageSwitch(), soundSwitch(handlers.sound)),
     ),
     offer ? resumePanel(offer) : null,
     el(

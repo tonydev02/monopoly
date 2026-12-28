@@ -12,6 +12,7 @@ import { levelName, playerName } from './describe.ts';
 import { money, setLocale, locale, t, type Locale } from './i18n.ts';
 import type { StringKey } from './strings/vi.ts';
 import { button, roadButtons, type Ctx, type ManualKind } from './views.ts';
+import type { Sound } from './sound.ts';
 
 const TOKEN_KEYS: Record<TokenKind, StringKey> = {
   scooter: 'tokenScooter',
@@ -37,6 +38,21 @@ export function languageSwitch(): HTMLElement {
   return el('div', { className: 'lang-switch', attrs: { role: 'group', 'aria-label': t('languageLabel') } }, option('vi', t('languageVi')), option('en', t('languageEn')));
 }
 
+/** The sound switch: one button that says what it will do next. Remembered by sound.ts; the first press unlocks audio. */
+export function soundSwitch(sound: Sound): HTMLElement {
+  return el('button', {
+    className: 'lang-btn sound-btn',
+    text: sound.isMuted ? t('soundOff') : t('soundOn'),
+    attrs: { type: 'button', 'data-focus-key': 'sound' },
+    on: {
+      click: () => {
+        sound.unlock();
+        sound.setMuted(!sound.isMuted);
+      },
+    },
+  });
+}
+
 export function header(ctx: Ctx): HTMLElement {
   // The rules count one round past the cap when the game ends; the screen shows the last round played.
   const round = Math.min(ctx.state.round, ctx.data.roundCap);
@@ -51,7 +67,7 @@ export function header(ctx: Ctx): HTMLElement {
       el('span', { className: 'round', text: `${t('panelRound', { round })} · ${t('panelMonth', { month: monthOf(round) })}` }),
       tet ? el('span', { className: 'tet-badge', text: t('panelTet') }) : null,
     ),
-    languageSwitch(),
+    el('div', { className: 'head-controls' }, languageSwitch(), soundSwitch(ctx.sound)),
     tet ? el('p', { className: 'tet-note', text: t('panelTetNote') }) : null,
   );
 }

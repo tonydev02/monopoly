@@ -8,6 +8,7 @@ import { applyEvent, eventsBetween, viewOf } from '../demo/events.ts';
 import { chooseBotAction } from '../sim/index.ts';
 import type { TokenKind } from '../render/pieces.ts';
 import type { BoardEvent, BoardView } from '../render/view.ts';
+import { cueOfEvent, cuesOfAction, type Cue } from './cues.ts';
 
 /** What the session draws on: the table, which plays events and sets whole views. */
 export interface BoardSink {
@@ -33,6 +34,8 @@ export interface SessionOptions {
   readonly resume?: { readonly state: GameState; readonly notices: readonly Notice[] };
   /** Called after every action and every dismissed notice, with what a save needs to carry on from here. */
   readonly persist?: (saved: { readonly state: GameState; readonly notices: readonly Notice[] }) => void;
+  /** Plays a sound cue, `count` times, as the step it belongs to happens. */
+  readonly sound?: (cue: Cue, count: number) => void;
 }
 
 /** A pause after each bot action: long enough to follow a roll, a move and a purchase. */
@@ -103,6 +106,7 @@ export class Session {
   private stopped = false;
   private wake: (() => void) | null = null;
   private readonly persist: ((saved: { readonly state: GameState; readonly notices: readonly Notice[] }) => void) | undefined;
+  private readonly sound: ((cue: Cue, count: number) => void) | undefined;
 
   constructor(options: SessionOptions) {
     this.data = options.data;
@@ -111,6 +115,7 @@ export class Session {
     this.pause = options.pause;
     this.changed = options.changed;
     this.persist = options.persist;
+    this.sound = options.sound;
     if (options.resume) {
       this.state = options.resume.state;
       this.queuedNotices = [...options.resume.notices];
@@ -206,6 +211,7 @@ export class Session {
     this.version += 1;
     this.collectNotices(before, outcome.state);
     this.save();
+    for (const play of cuesOfAction(before, outcome.state, action)) this.sound?.(play.cue, play.count);
     this.playEvents(events);
     this.wake?.();
     this.changed();
@@ -235,6 +241,8 @@ export class Session {
       .then(async () => {
         for (const event of events) {
           this.view = applyEvent(this.view, event);
+          const play = cueOfEvent(event);
+          if (play) this.sound?.(play.cue, play.count);
           await this.board.play(event);
         }
       })

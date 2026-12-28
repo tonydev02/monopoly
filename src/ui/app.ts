@@ -10,6 +10,7 @@ import { allowed, legalMoves, type Moves } from './legal.ts';
 import { locale, onLocaleChange, t } from './i18n.ts';
 import { defaultForm, menuScreen, type GameStart, type MenuForm, type ResumeOffer } from './menu.ts';
 import { readSave, writeSave, type SavedGame } from './save.ts';
+import { Sound } from './sound.ts';
 import { actionBar, header, lookup, seats } from './panel.ts';
 import { nameplate } from './nameplate.ts';
 import { Session, type BoardSink, type Notice, type SeatSetup } from './session.ts';
@@ -80,6 +81,12 @@ export function mountApp(options: AppOptions): App {
   const storage = browserStorage();
   let saved: SavedGame | null = readSave(storage, GAME_DATA);
   let resumeOffered = saved !== null;
+  // Sound made in code (sound.ts). Audio starts only after a press or a key; the first one unlocks it.
+  const sound = new Sound(storage);
+  const unlockSound = () => sound.unlock();
+  document.addEventListener('pointerdown', unlockSound, { capture: true });
+  document.addEventListener('keydown', unlockSound, { capture: true });
+  sound.onChange(() => (session ? render() : renderMenu()));
   let drafts: Drafts = emptyDrafts();
   let manual: ManualKind | null = null;
   let handedOffVersion = -1;
@@ -103,6 +110,13 @@ export function mountApp(options: AppOptions): App {
 
   // The game screen keeps two regions; a redraw replaces what is inside them, so the scroll position of the panel stays.
   const scrollNode = el('div', { className: 'panel-scroll' });
+  // On a short screen the panel's last rows are below the fold; a button at its foot says so and scrolls on.
+  const scrollMore = () => {
+    const more = scrollNode.querySelector<HTMLElement>('.more-below');
+    if (more) more.hidden = scrollNode.scrollHeight - scrollNode.clientHeight - scrollNode.scrollTop <= 4;
+  };
+  scrollNode.addEventListener('scroll', scrollMore, { passive: true });
+  new ResizeObserver(scrollMore).observe(scrollNode);
   const dockNode = el('div', { className: 'action-dock' });
   const gameScreen = el('div', { className: 'game-screen' }, scrollNode, dockNode);
   // Built once: a redraw after every bot step must not close the dropdown or drop the choice in it.
@@ -157,6 +171,7 @@ export function mountApp(options: AppOptions): App {
       seatLabel,
       dismissNotice: () => current.dismissNotice(),
       newGame: () => backToMenu(),
+      sound,
     };
   }
 
@@ -238,10 +253,11 @@ export function mountApp(options: AppOptions): App {
     if (!session || document.body.dataset['screen'] !== 'game') return;
     const ctx = contextFor(session);
     keepFocus([scrollNode, dockNode, overlay], () => {
-      fill(scrollNode, header(ctx), seats(ctx), lookupNode);
+      fill(scrollNode, header(ctx), seats(ctx), lookupNode, moreButton());
       fill(dockNode, actionBar(ctx));
       renderNameplate(ctx);
     });
+    scrollMore();
     syncDialog(ctx);
   }
 
@@ -257,6 +273,15 @@ export function mountApp(options: AppOptions): App {
     if (!inside) return;
     const same = key ? regions.map((region) => region.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(key)}"]:not([disabled])`)).find((node) => node) : undefined;
     (same ?? dockNode.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
+  }
+
+  function moreButton(): HTMLElement {
+    return el('button', {
+      className: 'more-below',
+      text: t('moreBelow'),
+      attrs: { type: 'button', hidden: true, 'data-focus-key': 'more' },
+      on: { click: () => scrollNode.scrollBy({ top: scrollNode.clientHeight * 0.8 }) },
+    });
   }
 
   function showSpace(space: number): void {
@@ -284,6 +309,7 @@ export function mountApp(options: AppOptions): App {
         {
           redraw: renderMenu,
           start: startGame,
+          sound,
         },
         offer,
       ),
@@ -320,6 +346,7 @@ export function mountApp(options: AppOptions): App {
       pause: (ms) => board?.pause(ms) ?? Promise.resolve(),
       changed: () => render(),
       persist: (next) => writeSave(storage, { seats, state: next.state, notices: next.notices }),
+      sound: (cue, count) => sound.play(cue, count),
     });
     session = current;
     drafts = emptyDrafts();
