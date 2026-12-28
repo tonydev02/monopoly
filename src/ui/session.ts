@@ -3,12 +3,15 @@
 // it does so only through applyAction. Bots act through the same actions (chooseBotAction, src/sim/bot.ts).
 import { applyAction, createGame, type Action, type GameState, type Outcome } from '../rules/index.ts';
 import type { Card, DeckId, GameData } from '../rules/game-data.ts';
-import { getPlayer, type PlayerId, type Stage } from '../rules/state.ts';
+import { type PlayerId, type Stage } from '../rules/state.ts';
 import { applyEvent, eventsBetween, viewOf } from '../demo/events.ts';
 import { chooseBotAction } from '../sim/index.ts';
 import type { TokenKind } from '../render/pieces.ts';
 import type { BoardEvent, BoardView } from '../render/view.ts';
 import { cueOfEvent, cuesOfAction, type Cue } from './cues.ts';
+import { drawnCard, feedLines, type FeedLine } from './feed.ts';
+
+export { drawnCard };
 
 /** What the session draws on: the table, which plays events and sets whole views. */
 export interface BoardSink {
@@ -36,10 +39,16 @@ export interface SessionOptions {
   readonly persist?: (saved: { readonly state: GameState; readonly notices: readonly Notice[] }) => void;
   /** Plays a sound cue, `count` times, as the step it belongs to happens. */
   readonly sound?: (cue: Cue, count: number) => void;
+  /** The pause after each bot action, in milliseconds, read before each pause (the speed switch can change it). */
+  readonly botPauseMs?: () => number;
 }
 
-/** A pause after each bot action: long enough to follow a roll, a move and a purchase. */
-export const BOT_PAUSE_MS = 650;
+/** A pause after each bot action: long enough to read the feed line and follow the board. */
+export const BOT_PAUSE_MS = 900;
+/** How many lines the feed keeps. Older lines are dropped. */
+export const FEED_LIMIT = 200;
+/** How long a change of cash shows next to a player's cash ("+150" / "−85"). */
+export const CASH_NOTE_MS = 1500;
 
 /** Who must answer now. The turn player, unless the state waits for someone else (a trade answer, an auction bid, a debt). */
 export interface Decider {
@@ -61,36 +70,6 @@ export function deciderOf(state: GameState): Decider {
   return { player: state.turn.player, role: 'turn' };
 }
 
-/**
- * The card drawn by the last action, if any. The rules do not report it, so it is read from the decks: a draw takes
- * the top of the draw pile; when the pile was empty, the deck is reshuffled from its discards first.
- */
-export function drawnCard(
-  data: GameData,
-  before: GameState,
-  after: GameState,
-): { deck: DeckId; index: number } | null {
-  const player = before.turn.player;
-  for (const deck of Object.keys(data.decks) as DeckId[]) {
-    const drawBefore = before.decks[deck].draw;
-    const drawAfter = after.decks[deck].draw;
-    if (drawBefore.length > 0 && drawAfter.length === drawBefore.length - 1) {
-      const index = drawBefore[0];
-      return index === undefined ? null : { deck, index };
-    }
-    const discardsBefore = before.decks[deck].discard;
-    if (drawBefore.length === 0 && discardsBefore.length > 0 && drawAfter.length === discardsBefore.length - 1) {
-      const keptNow = getPlayer(after, player).kept.filter((card) => card.deck === deck);
-      const keptBefore = getPlayer(before, player).kept.filter((card) => card.deck === deck);
-      const kept = keptNow[keptNow.length - 1];
-      if (kept && keptNow.length > keptBefore.length) return { deck, index: kept.index };
-      const discarded = after.decks[deck].discard;
-      if (discarded.length === 1 && discarded[0] !== undefined) return { deck, index: discarded[0] };
-    }
-  }
-  return null;
-}
-
 export class Session {
   state: GameState;
   private view: BoardView;
@@ -107,6 +86,11 @@ export class Session {
   private wake: (() => void) | null = null;
   private readonly persist: ((saved: { readonly state: GameState; readonly notices: readonly Notice[] }) => void) | undefined;
   private readonly sound: ((cue: Cue, count: number) => void) | undefined;
+  private readonly botPauseMs: () => number;
+  private feedLog: FeedLine[] = [];
+  private lastRollValue: { readonly seat: PlayerId; readonly dice: readonly number[] } | null = null;
+  private cashNotesValue: ReadonlyMap<PlayerId, number> = new Map();
+  private cashNoteTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: SessionOptions) {
     this.data = options.data;
@@ -116,6 +100,7 @@ export class Session {
     this.changed = options.changed;
     this.persist = options.persist;
     this.sound = options.sound;
+    this.botPauseMs = options.botPauseMs ?? (() => BOT_PAUSE_MS);
     if (options.resume) {
       this.state = options.resume.state;
       this.queuedNotices = [...options.resume.notices];
@@ -141,6 +126,23 @@ export class Session {
   stop(): void {
     this.stopped = true;
     this.wake?.();
+    if (this.cashNoteTimer !== null) clearTimeout(this.cashNoteTimer);
+    this.cashNoteTimer = null;
+  }
+
+  /** The feed: what the rules steps did, oldest first. Kept for this game only (a save does not carry it). */
+  get feed(): readonly FeedLine[] {
+    return this.feedLog;
+  }
+
+  /** The last dice rolled in this game, and who rolled them; null before the first roll. */
+  get lastRoll(): { readonly seat: PlayerId; readonly dice: readonly number[] } | null {
+    return this.lastRollValue;
+  }
+
+  /** The change of cash of each seat made by the last step, for a short time after it (see CASH_NOTE_MS). */
+  get cashNotes(): ReadonlyMap<PlayerId, number> {
+    return this.cashNotesValue;
   }
 
   /** Counts up with each rules step; the screen uses it to tell whether a dialog it closed should come back. */
@@ -210,6 +212,7 @@ export class Session {
     this.state = outcome.state;
     this.version += 1;
     this.collectNotices(before, outcome.state);
+    this.recordStep(before, outcome.state, action, events);
     this.save();
     for (const play of cuesOfAction(before, outcome.state, action)) this.sound?.(play.cue, play.count);
     this.playEvents(events);
@@ -220,6 +223,29 @@ export class Session {
 
   private save(): void {
     this.persist?.(this.saved);
+  }
+
+  /** Adds the step's lines to the feed, the last dice, and the cash changes that show for a while. */
+  private recordStep(before: GameState, after: GameState, action: Action, events: readonly BoardEvent[]): void {
+    this.feedLog = [...this.feedLog, ...feedLines(this.data, before, after, action)].slice(-FEED_LIMIT);
+    for (const event of events) {
+      if (event.kind === 'roll') this.lastRollValue = { seat: event.seat, dice: event.dice };
+    }
+    const notes = new Map<PlayerId, number>();
+    after.players.forEach((player, seat) => {
+      const change = player.cash - (before.players[seat]?.cash ?? player.cash);
+      if (change !== 0) notes.set(seat, change);
+    });
+    this.cashNotesValue = notes;
+    if (this.cashNoteTimer !== null) clearTimeout(this.cashNoteTimer);
+    this.cashNoteTimer = null;
+    if (notes.size > 0) {
+      this.cashNoteTimer = setTimeout(() => {
+        this.cashNoteTimer = null;
+        this.cashNotesValue = new Map();
+        this.changed();
+      }, CASH_NOTE_MS);
+    }
   }
 
   private collectNotices(before: GameState, after: GameState): void {
@@ -274,7 +300,8 @@ export class Session {
         this.wake = null;
         continue;
       }
-      await this.pause(BOT_PAUSE_MS);
+      const pauseMs = this.botPauseMs();
+      if (pauseMs > 0) await this.pause(pauseMs);
       await this.playing;
       if (this.stopped || this.state.result) break;
       const outcome = this.commit(chooseBotAction(this.data, this.state));
