@@ -1,7 +1,8 @@
 # Phố Phường
 
 An original, Vietnam-themed 3D property-trading board game for the browser.
-Working title; the folder is called `monopoly` only by habit. Nothing is playable yet.
+Working title; the folder is called `monopoly` only by habit. Playable in the browser: start menu, a game against people or bots,
+a save after every action (Continue or New game on the menu), the Tết round, and sound made in code.
 
 ## Commands
 
@@ -15,18 +16,29 @@ Needs Node 24 or newer.
     npm run sim        # balance report: 10,000 bot-vs-bot games on a fixed seed list (about 15 s; CI runs 1,000)
     npm run measure:board  # builds, serves dist/ and measures the board in headless Chromium (Playwright);
                            # writes screenshots and measurements.json to /tmp (design section 5.2)
-    npm run e2e            # plays a seeded game through the screen only (headless Chromium, Playwright): 2 people to the
-                           # end screen, or --mode bots-rounds for 1 person and 3 bots; screenshots to /tmp/pho-e2e
+    npm run e2e            # the browser checks in headless Chromium (Playwright), against the dev server:
+                           #   keyboard  whole games with the keyboard only, in English: focus stays in each dialog and comes
+                           #             back to its opener; reduced motion switches off transitions and the Tết scene
+                           #   reload    a bot game reloaded at round 4 ends in the same state as the same seed without a reload
+                           #   tet       a bot game to a Tết round, screenshots at 1440x900 and 390x844 in /tmp/pho-e2e
+                           #   game      2 people through the screen to the end screen
                            # (needs `npx playwright install chromium` once)
+    npm run e2e:game       # only the seeded two-person game; its options are listed at the top of scripts/play-e2e.mjs
 
 Open `index.html` through `npm run dev` with query flags:
 
+    (no flag)          the start menu: 2 to 4 seats, people or bots, a token each, an optional seed (?seed=7 fills it)
     ?demo              plays a seeded bot-vs-bot game on the board from start to end (bots are from src/sim)
     ?demo&seed=7       another game (default seed 1)
     ?demo&speed=4      faster (default 2); ?demo&skipTo=12 plays to round 12 without animation first
     ?measure           exposes the stage as window.phoPhuong for the measurement and screenshot scripts
+                       (the measurement uses ?demo&measure: the menu hides the canvas)
 
-CI runs typecheck, test and build on every push and pull request, the balance simulation, and the seeded two-person game (`npm run e2e`).
+A game is saved in this browser after every action under the localStorage key `pho-phuong.save`, with a version number
+(`src/ui/save.ts`). A save from another version, or one that does not read, is ignored without an error. Sound is off
+until the first press or key; the mute choice is kept under `pho-phuong.muted`.
+
+CI runs typecheck, test and build on every push and pull request, the balance simulation, and the browser checks (`npm run e2e`).
 
 ## Layout
 
@@ -51,6 +63,10 @@ CI runs typecheck, test and build on every push and pull request, the balance si
 - `src/demo`: the demo. `events.ts` derives the events (dice, moves, buildings, leavers, round, end) by comparing rules
   states before and after each action, since the rules module emits none; `demo.ts` plays a bot game through them.
   `events.test.ts` checks that the table follows the rules state after every event.
-- `src/ui`: menus and HUD in plain DOM and CSS.
+- `src/ui`: menus and HUD in plain DOM and CSS. `session.ts` is the one game on the screen (it persists and plays the
+  bots); `save.ts` reads and writes the saved game; `cues.ts` maps rules steps and board events to sounds; `sound.ts` makes
+  the sounds with Web Audio (no files); `dialogs.ts` keeps focus inside the open dialog.
+- The Tết scene is `src/render/tet.ts`: lanterns on three edges and falling petals, on only in a Tết round and never under
+  reduced motion.
 
 Three.js is the only runtime dependency; there is no UI framework.
