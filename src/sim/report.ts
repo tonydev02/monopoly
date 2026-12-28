@@ -210,6 +210,12 @@ export function renderReport(report: Report, seedNote: string): string {
     ),
     `| Stations and markets | ${ratio(report.stationMarket.roi)} | ${ratio(report.stationMarket.relative)} | ${report.stationMarket.inside ? 'inside' : 'outside'} |`,
     '',
+    '## How it was measured',
+    '',
+    '- Seat is play order: seat 1 plays first. A turn counts once, when it starts.',
+    '- Rent is what the rules charge on landing (rule 1.4). Rent that a kept card cancels later is still counted.',
+    '- Money in a property is its purchase, build and redemption cost, less sale and mortgage money received. Cash paid in trades is not counted.',
+    '- Stations and markets are pooled into one return. Market rent is read from the visitor\'s cash after the action.',
   ];
   return lines.join('\n');
 }
