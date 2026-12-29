@@ -136,6 +136,13 @@ export class DialogHost {
     this.spec = null;
     this.silent = false;
     this.returnFocus = null;
+    // A dialog that must be answered comes back when the browser closes it anyway: Chromium can close a modal on Escape
+    // after a cancel it had prevented, and a decision must not be lost that way (the end screen included).
+    if (spec && !spec.dismissible && !silent) {
+      this.show(spec);
+      this.returnFocus = target;
+      return;
+    }
     if (target?.isConnected) target.focus();
     if (spec && !silent) this.onClosed(spec.key, true);
   }
