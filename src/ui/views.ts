@@ -193,16 +193,18 @@ export function roadButtons(ctx: Ctx): HTMLButtonElement[] {
     'use-card': () => t('actRoadCard'),
   };
   const order: RoadChoice[] = ['xe-om', 'lose-roll', 'tunnel', 'take-pass', 'use-card'];
-  return order
-    .filter((choice) => ctx.moves.road.includes(choice))
-    .map((choice) =>
-      button(labels[choice](), {
-        enabled: ctx.enabled,
-        primary: choice === 'xe-om' || choice === 'tunnel' || choice === 'use-card',
-        key: `road-${choice}`,
-        onClick: () => ctx.act({ type: 'road', choice }),
-      }),
-    );
+  const paid: RoadChoice[] = ['xe-om', 'tunnel', 'use-card'];
+  const offered = order.filter((choice) => ctx.moves.road.includes(choice));
+  // The paid choices are primary; when none is offered, the first choice is, so the step always has a clear way forward.
+  const primary = (choice: RoadChoice) => paid.includes(choice) || (!offered.some((c) => paid.includes(c)) && choice === offered[0]);
+  return offered.map((choice) =>
+    button(labels[choice](), {
+      enabled: ctx.enabled,
+      primary: primary(choice),
+      key: `road-${choice}`,
+      onClick: () => ctx.act({ type: 'road', choice }),
+    }),
+  );
 }
 
 export function rideDialog(ctx: Ctx): DialogSpec {

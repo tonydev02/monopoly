@@ -121,9 +121,15 @@ input {
 }
 
 .btn:disabled {
-  border-color: rgba(34, 48, 74, 0.35);
-  color: rgba(34, 48, 74, 0.5);
+  border-color: rgba(34, 48, 74, 0.3);
+  color: var(--ink-soft);
   cursor: not-allowed;
+}
+
+.btn.primary:disabled {
+  background: transparent;
+  border-color: rgba(34, 48, 74, 0.3);
+  color: var(--ink-soft);
 }
 
 .btn.wide {
@@ -857,6 +863,20 @@ fieldset legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* The dock's shape is fixed: the row keeps its height when it has no button, and the line for a disabled step sits on that row. */
+.action-row {
+  min-height: 44px;
+  align-items: center;
+}
+
+.dock-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-soft);
 }
 
 .business {

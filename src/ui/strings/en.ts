@@ -259,6 +259,7 @@ export const en: Strings = {
   bannerYou: 'Your turn: {what}',
   bannerBot: '{name} is playing…',
   bannerEnded: 'The game is over',
+  dockMoving: 'Moving…',
   bannerRoll: 'roll the dice',
   bannerBuy: 'buy {space} or pass',
   bannerRoad: 'choose how to pass this stretch',

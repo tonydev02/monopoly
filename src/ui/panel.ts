@@ -4,7 +4,7 @@ import type { GameData, Group } from '../rules/game-data.ts';
 import type { PlayerId } from '../rules/state.ts';
 import { isTetRound } from '../rules/calendar.ts';
 import { cityStreets } from '../rules/city.ts';
-import { getPlayer, getProperty, inBusinessStep } from '../rules/state.ts';
+import { getPlayer, getProperty } from '../rules/state.ts';
 import { SEAT_COLOURS, type TokenKind } from '../render/pieces.ts';
 import { monthOf } from '../render/centre.ts';
 import { el, fill, type Child } from './dom.ts';
@@ -253,27 +253,31 @@ export function lookup(data: GameData, onPick: (space: number) => void): HTMLEle
   return el('details', { className: 'lookup-wrap' }, el('summary', { text: t('panelLookup') }), form);
 }
 
-/** The controls for the step in play. A person's controls are live only when the rules accept them. */
+/**
+ * The action dock. The controls for the step in play: a person's controls are live only when the rules accept them. It keeps one shape for the whole game: the step's buttons and the business row are always drawn, and
+ * a control that cannot be pressed is disabled, not removed. While a bot plays or a move is still playing the buttons are
+ * disabled, and the dock's line says what the game waits for. `enabled` is true only when a person is to act now.
+ */
 export function actionBar(ctx: Ctx): HTMLElement {
   const { state, moves, enabled } = ctx;
   const decider = ctx.session.decider();
   const stage = state.turn.stage;
   const buttons: Child[] = [];
 
-  if (!state.result && !ctx.session.isBot(decider.player)) {
+  if (!state.result) {
     switch (decider.role) {
       case 'debt':
         buttons.push(
-          button(t('actAutoLiquidate'), { enabled: enabled && moves.autoLiquidate, primary: true, key: 'auto', onClick: () => ctx.act({ type: 'autoLiquidate' }) }),
-          button(t('actOpenDebt'), { enabled, key: 'open-debt', onClick: () => ctx.reopen() }),
+          button(t('actOpenDebt'), { enabled, primary: true, key: 'open-debt', onClick: () => ctx.reopen() }),
+          button(t('actAutoLiquidate'), { enabled: enabled && moves.autoLiquidate, key: 'auto', onClick: () => ctx.act({ type: 'autoLiquidate' }) }),
         );
         break;
       case 'trade':
-        buttons.push(button(t('actOpenOffer'), { enabled: true, primary: true, key: 'open-offer', onClick: () => ctx.reopen() }));
+        buttons.push(button(t('actOpenOffer'), { enabled, primary: true, key: 'open-offer', onClick: () => ctx.reopen() }));
         break;
       case 'auction':
         buttons.push(
-          button(t('actBid'), { enabled: true, primary: true, key: 'open-bid', onClick: () => ctx.reopen() }),
+          button(t('actBid'), { enabled, primary: true, key: 'open-bid', onClick: () => ctx.reopen() }),
           button(t('actPass'), { enabled: enabled && moves.passBid, key: 'pass', onClick: () => ctx.act({ type: 'passBid' }) }),
         );
         break;
@@ -281,20 +285,26 @@ export function actionBar(ctx: Ctx): HTMLElement {
         buttons.push(...turnButtons(ctx, stage.kind));
         break;
     }
-    if (decider.role === 'turn' && (stage.kind === 'after' || stage.kind === 'buy' || (stage.kind === 'roll' && inBusinessStep(state)))) {
-      buttons.push(businessGroup(ctx));
-    }
   }
+  // The business row (rule 1.2) is drawn in every state; outside a business step its buttons are disabled.
+  const business = businessGroup(ctx, !state.result && enabled && decider.role === 'turn');
 
   // A buy decision shows the property's card here, beside its two buttons: the board is not covered for it.
   const buying = !state.result && decider.role === 'turn' && stage.kind === 'buy' && !ctx.session.isBot(decider.player);
   const card = buying ? propertyCard(ctx.data, state, stage.space, (seat) => ctx.seatLabel(seat), { idPrefix: 'buy-card', details: ctx.cardDetails }) : null;
-  return el(
-    'section',
-    { className: 'actions', attrs: { 'aria-label': t('actionsLabel') } },
-    card,
-    el('div', { className: 'action-row' }, ...buttons),
-  );
+  const row = el('div', { className: 'action-row' }, ...buttons);
+  // When nothing in the dock can be pressed, the line says why, on the row of the disabled buttons: the dock keeps its height.
+  const pressable = row.querySelector('button:not([disabled])') !== null || business.querySelector('button:not([disabled])') !== null;
+  if (!pressable) row.append(el('p', { className: 'dock-note', text: dockNote(ctx) }));
+  row.append(business);
+  return el('section', { className: 'actions', attrs: { 'aria-label': t('actionsLabel') } }, card, row);
+}
+
+/** The dock's line when nothing in it can be pressed: a move still playing, or what the game waits for. */
+function dockNote(ctx: Ctx): string {
+  const decider = ctx.session.decider();
+  if (ctx.session.animating && !ctx.session.isBot(decider.player)) return t('dockMoving');
+  return waitingText(ctx);
 }
 
 /** What the game waits for now, in words. */
@@ -455,18 +465,18 @@ function turnButtons(ctx: Ctx, kind: string): Child[] {
   }
 }
 
-/** Build, sell, mortgage, redeem and trade: business steps (rule 1.2), each opening its dialog. */
-function businessGroup(ctx: Ctx): HTMLElement {
-  const { moves, enabled } = ctx;
+/** Build, sell, mortgage, redeem and trade: business steps (rule 1.2), each opening its dialog. `live` is false outside them. */
+function businessGroup(ctx: Ctx, live: boolean): HTMLElement {
+  const { moves } = ctx;
   const open = (kind: ManualKind) => () => ctx.openManual(kind);
   return el(
     'div',
     { className: 'business', attrs: { role: 'group', 'aria-label': t('actionsLabel') } },
-    button(t('actBuild'), { enabled: enabled && moves.build.length > 0, key: 'manual-build', onClick: open('build') }),
-    button(t('actSell'), { enabled: enabled && moves.sell.length > 0, key: 'manual-sell', onClick: open('sell') }),
-    button(t('actMortgage'), { enabled: enabled && moves.mortgage.length > 0, key: 'manual-mortgage', onClick: open('mortgage') }),
-    button(t('actRedeem'), { enabled: enabled && moves.redeem.length > 0, key: 'manual-redeem', onClick: open('redeem') }),
-    button(t('actTrade'), { enabled: enabled && moves.trade, key: 'manual-trade', onClick: open('trade') }),
+    button(t('actBuild'), { enabled: live && moves.build.length > 0, key: 'manual-build', onClick: open('build') }),
+    button(t('actSell'), { enabled: live && moves.sell.length > 0, key: 'manual-sell', onClick: open('sell') }),
+    button(t('actMortgage'), { enabled: live && moves.mortgage.length > 0, key: 'manual-mortgage', onClick: open('mortgage') }),
+    button(t('actRedeem'), { enabled: live && moves.redeem.length > 0, key: 'manual-redeem', onClick: open('redeem') }),
+    button(t('actTrade'), { enabled: live && moves.trade, key: 'manual-trade', onClick: open('trade') }),
   );
 }
 

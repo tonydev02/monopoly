@@ -258,6 +258,7 @@ export const vi = {
   bannerYou: 'Lượt của bạn: {what}',
   bannerBot: '{name} đang đi…',
   bannerEnded: 'Ván đã kết thúc',
+  dockMoving: 'Đang di chuyển…',
   bannerRoll: 'gieo xúc xắc',
   bannerBuy: 'mua {space} hay bỏ qua',
   bannerRoad: 'chọn cách đi qua chặng này',
