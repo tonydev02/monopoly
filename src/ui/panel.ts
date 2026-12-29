@@ -357,9 +357,11 @@ export function turnBanner(ctx: Ctx): HTMLElement {
   const colour = SEAT_COLOURS[seat] ?? '#22304A';
   const roll = ctx.session.lastRoll;
   const total = roll ? roll.dice.reduce((sum, die) => sum + die, 0) : 0;
+  // Who the game waits for, for the browser checks (scripts/dock-e2e.mjs): a person, a bot, or nobody once the game ended.
+  const waits = ctx.state.result ? 'end' : ctx.session.isBot(seat) ? 'bot' : 'person';
   return el(
     'div',
-    { className: 'turn-banner', style: { '--seat': colour } },
+    { className: 'turn-banner', style: { '--seat': colour }, attrs: { 'data-waits': waits } },
     el('p', { className: 'status', text: waitingText(ctx), attrs: { role: 'status', 'aria-live': 'polite' } }),
     roll
       ? el(

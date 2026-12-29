@@ -10,9 +10,12 @@
 //   layout     four seats at 1440x900, 390x844 and 360x740: waiting to roll, a buy decision and a bot's turn each have every
 //              seat, the turn line, the feed's entries and every enabled action whole inside the screen and not overlapping
 //              (scripts/layout-e2e.mjs)
+//   dock       four whole games with the person's seats driven by the test: a person's turn always has a live control or a
+//              dialog within 3 s, the dock never shrinks on a bot's turn, and every dialog is closed with Escape and with ×
+//              (scripts/dock-e2e.mjs)
 // Screenshots go to the --out directory (default /tmp/pho-e2e). Any page error fails the run.
 //
-// Usage: node scripts/e2e.mjs [--out DIR] [--only keyboard,reload,tet,game,layout]
+// Usage: node scripts/e2e.mjs [--out DIR] [--only keyboard,reload,tet,game,layout,dock]
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -21,6 +24,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { playGame } from './play-e2e.mjs';
 import { layoutCheck } from './layout-e2e.mjs';
+import { dockCheck } from './dock-e2e.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const VIEWPORTS = {
@@ -384,7 +388,7 @@ async function main() {
   const { values } = parseArgs({
     options: {
       out: { type: 'string', default: '/tmp/pho-e2e' },
-      only: { type: 'string', default: 'keyboard,reload,tet,game,layout' },
+      only: { type: 'string', default: 'keyboard,reload,tet,game,layout,dock' },
     },
   });
   const out = resolve(values.out);
@@ -403,6 +407,7 @@ async function main() {
       ['reload', () => reloadCheck(browser, url, out)],
       ['tet', () => tetCheck(browser, url, out)],
       ['layout', () => layoutCheck(browser, url, out, openPage)],
+      ['dock', () => dockCheck(browser, url, out)],
       [
         'game',
         () =>
